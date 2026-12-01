@@ -28,7 +28,7 @@ jobs:
       - name: Restore NuGet packages
         run: dotnet restore src/Pane.App/Pane.App.csproj -p:EnableWindowsTargeting=true
       - name: Build Portable JIT
-        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -o dist/Pane-Portable -p:Version=1.3.0+17763 -p:FileVersion=1.3.0.0
+        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -o dist/Pane-Portable -p:Version=1.3.0 -p:FileVersion=1.3.0.0
       - name: Add portable marker
         run: New-Item -ItemType File -Path dist/Pane-Portable/portable -Force | Out-Null
       - name: Upload artifact
