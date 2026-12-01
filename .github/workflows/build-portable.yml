@@ -22,11 +22,6 @@ jobs:
         uses: actions/setup-dotnet@v4
         with:
           dotnet-version: '10.0.x'
-      - name: Setup MSBuild and VS DevShell
-        uses: ilammy/msvc-dev-cmd@v1
-        with:
-          arch: x64
-          sdk: windows11
       - name: Restore NuGet packages
         run: dotnet restore src/Pane.App/Pane.App.csproj -p:EnableWindowsTargeting=true
       - name: Build Portable JIT
