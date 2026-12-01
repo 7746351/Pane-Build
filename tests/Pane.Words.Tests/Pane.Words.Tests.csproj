@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType><TargetFramework>net10.0-windows10.0.26100.0</TargetFramework>
+    <TargetPlatformMinVersion>10.0.19041.0</TargetPlatformMinVersion><RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <PlatformTarget>x64</PlatformTarget><Nullable>enable</Nullable><ImplicitUsings>enable</ImplicitUsings>
+    <SelfContained>true</SelfContained><CETCompat>false</CETCompat>
+  </PropertyGroup>
+  <ItemGroup>
+    <Compile Include="../../src/Pane.App/Services/Words/*.cs" Link="Words/%(Filename)%(Extension)" />
+    <Compile Include="../../src/Pane.App/Contracts/Words.cs" Link="Contracts/Words.cs" />
+    <Compile Include="../../src/Pane.App/Contracts/Selection.cs" Link="Contracts/Selection.cs" />
+  </ItemGroup>
+<Import Project="../Localization.targets" /><ItemGroup><Compile Include="../../src/Pane.App/Contracts/DialogSearch.cs;../../src/Pane.App/Contracts/Files.cs;../../src/Pane.App/Contracts/Launcher.cs;../../src/Pane.App/Contracts/Clipboard.cs;../../src/Pane.App/Contracts/Cloud.cs;../../src/Pane.App/Contracts/Update.cs;../../src/Pane.App/Contracts/Rename.cs;../../src/Pane.App/Contracts/ReleaseNotes.cs;../../src/Pane.App/Settings/Models.cs;../../src/Pane.App/Settings/AiPresets.cs;../../src/Pane.App/Settings/AiSettings.cs" /></ItemGroup></Project>

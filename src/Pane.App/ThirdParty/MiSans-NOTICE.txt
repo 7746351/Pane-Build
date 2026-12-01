@@ -1,0 +1,8 @@
+Pane 官方安装包和便携版附带 MiSans 常用字子集。字体版权归小米科技有限责任公司所有。
+字体文件保留原字体的版权记录，保留字形的轮廓未经修改。
+
+MiSans 适用小米《MiSans 字体知识产权许可协议》，详见随附的 MiSans-LICENSE.pdf。
+官方来源及许可协议：https://hyperos.mi.com/font/download
+
+字体文件不含于 Pane 的 GPL-3.0 公开源码仓库，不按 GPL-3.0 重新授权。
+从公开源码构建时，Pane 使用本机字体。

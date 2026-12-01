@@ -1,0 +1,146 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  超级面板（设计负责人）。照原型 #superpanel：宽 360、内边距 12；
+  选中文字引用（两行、左边竖线）→（选中外文且打开了自动翻译时）自动翻译 → 六个动作 → AI 结果卡片（小号）。
+  动作：平时是 翻译 总结 润色 解释 搜索 复制；自动翻译时换成 复制译文 翻译窗口 问 AI 总结 复制原文 搜索（原型 launcher.html #sp）。
+  选中的是文件（资源管理器 / 桌面，040）：引用换成叠放的文件图标 + 数量和名字，动作换成 批量重命名 复制路径 复制名称（原型 rename.html #sp）。
+  长按鼠标侧键出现在鼠标右下方（宿主放置）。
+  按场景变（148，issue 88，docs/design.md「超级面板按场景变」，原型 index.html 参数「超级面板场景」）：
+  前台是文件对话框 → 文件夹列表（DialogHead + SceneArea）；没选中 / 读不到 → 常用面板（NoteText + SceneArea：常用应用 4 × 2 + 小工具）。逻辑在 SuperView.Scenes.cs。
+-->
+<UserControl
+    x:Class="Pane.Views.SuperView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:loc="using:Pane.Localization"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:views="using:Pane.Views"
+    xmlns:c="using:Pane.Views.Controls"
+    IsTabStop="True" UseSystemFocusVisuals="False">
+
+    <UserControl.Resources>
+        <DataTemplate x:Key="ActionTemplate" x:DataType="views:SuperAction">
+            <StackPanel Width="{x:Bind ItemWidth}" Padding="2,8,2,6" Spacing="5" Background="Transparent" Opacity="{x:Bind ItemOpacity, Mode=OneWay}">
+                <c:PaneIcon Glyph="{x:Bind Glyph}" Width="19" Height="19" HorizontalAlignment="Center" Foreground="{ThemeResource PaneText1Brush}"/>
+                <TextBlock Text="{x:Bind Name}" HorizontalAlignment="Center"
+                           FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText1Brush}"/>
+            </StackPanel>
+        </DataTemplate>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root" Width="360" Padding="12" VerticalAlignment="Top"><!-- 顶对齐：否则被面板撑高后量出来的就是面板高度，结果卡片收起后不会变矮 -->
+        <!-- 常用面板顶上的说明（读不到选区时，148）：xs text-3，下 8 -->
+        <TextBlock x:Name="NoteText" Visibility="Collapsed" Margin="2,0,2,8" TextWrapping="Wrap" LineHeight="16"
+                   FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+        <!-- 文件夹列表的头：「「另存为」对话框 · 记事本」（148） -->
+        <Grid x:Name="DialogHead" Visibility="Collapsed" Padding="4,0,4,6" ColumnSpacing="8">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <c:PaneIcon Glyph="folder-open" Width="16" Height="16" VerticalAlignment="Center" Foreground="{ThemeResource PaneText3Brush}"/>
+            <TextBlock x:Name="DialogText" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText2Brush}"/>
+        </Grid>
+        <!-- 文件夹列表 / 常用面板（148）：内容在代码里拼，选中用同一套滑动高亮 -->
+        <Grid x:Name="SceneArea" Visibility="Collapsed">
+            <Canvas x:Name="SceneHighlightLayer" IsHitTestVisible="False"/>
+            <Grid x:Name="SceneHost"/>
+        </Grid>
+        <!-- 选中的文字 -->
+        <Border x:Name="QuoteBox" Padding="10,2,0,2" BorderThickness="2,0,0,0" BorderBrush="{ThemeResource PaneText3Brush}">
+            <TextBlock x:Name="QuoteText" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" LineHeight="19"
+                       Foreground="{ThemeResource PaneText2Brush}" TextWrapping="Wrap" MaxLines="2" TextTrimming="CharacterEllipsis"/>
+        </Border>
+
+        <!-- 选中的是文件：三张叠放的类型图标（后两张转一点、淡一点）+「N 个文件」+ 前三个名字 -->
+        <Grid x:Name="FileBox" Visibility="Collapsed" Padding="4,4,6,2" ColumnSpacing="12">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="40"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Grid Width="40" Height="40">
+                <Border x:Name="FileTile1" CornerRadius="9" Opacity="0.55" RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform><CompositeTransform Rotation="-10" TranslateX="-5" TranslateY="2"/></Border.RenderTransform>
+                </Border>
+                <Border x:Name="FileTile2" CornerRadius="9" Opacity="0.8" RenderTransformOrigin="0.5,0.5">
+                    <Border.RenderTransform><CompositeTransform Rotation="7" TranslateX="4" TranslateY="-1"/></Border.RenderTransform>
+                </Border>
+                <Border x:Name="FileTile3" CornerRadius="9" BorderBrush="#2EFFFFFF" BorderThickness="1">
+                    <c:PaneIcon x:Name="FileGlyph" Width="19" Height="19" StrokeWidth="2" Foreground="White"/>
+                </Border>
+            </Grid>
+            <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="2">
+                <TextBlock x:Name="FileTitle" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextMd}" FontWeight="SemiBold" Foreground="{ThemeResource PaneText1Brush}"/>
+                <TextBlock x:Name="FileNames" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+            </StackPanel>
+        </Grid>
+
+        <!-- 选中外文自动翻译（设置 → AI 里打开；原型 .sp-tr）：标签、语言方向、复制译文、到翻译窗口继续；译文逐字流出 -->
+        <Border x:Name="AutoBox" Margin="0,10,0,0" Padding="12,8,8,10" Visibility="Collapsed" CornerRadius="{StaticResource PaneRadiusItem}"
+                Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1">
+            <StackPanel Spacing="4">
+                <Grid ColumnSpacing="6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Height="16" Padding="6,0,6,0" CornerRadius="8" VerticalAlignment="Center"
+                            Background="{ThemeResource PaneFillSelectedBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1">
+                        <TextBlock Text="{x:Bind loc:Strings.SuperPanel_AutoTranslate}" FontFamily="{StaticResource PaneFontUi}" FontSize="10" LineHeight="14" Foreground="{ThemeResource PaneText2Brush}"/>
+                    </Border>
+                    <TextBlock x:Name="AutoDirection" Grid.Column="1" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+                    <Button Grid.Column="2" Style="{StaticResource PaneIconButton}" Width="{StaticResource PaneControlXs}" Height="{StaticResource PaneControlXs}" CornerRadius="6" Click="OnCopyTranslation" ToolTipService.ToolTip="{x:Bind loc:Strings.SuperPanel_CopyTranslation}">
+                        <c:PaneIcon Glyph="paste" Width="14" Height="14"/>
+                    </Button>
+                    <Button Grid.Column="3" Style="{StaticResource PaneIconButton}" Width="{StaticResource PaneControlXs}" Height="{StaticResource PaneControlXs}" CornerRadius="6" Click="OnOpenTranslate" ToolTipService.ToolTip="{x:Bind loc:Strings.SuperPanel_ContinueTranslationHint}">
+                        <c:PaneIcon Glyph="external" Width="14" Height="14"/>
+                    </Button>
+                </Grid>
+                <TextBlock x:Name="AutoOut" MinHeight="22" TextWrapping="Wrap" IsTextSelectionEnabled="True" LineHeight="23"
+                           FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextMd}" Foreground="{ThemeResource PaneText1Brush}"/>
+            </StackPanel>
+        </Border>
+        <!-- 太长不自动翻：说明 + 翻译按钮 -->
+        <Border x:Name="LongBox" Margin="0,10,0,0" Padding="12,6,6,6" Visibility="Collapsed" CornerRadius="{StaticResource PaneRadiusItem}"
+                Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1">
+            <Grid ColumnSpacing="10">
+                <Grid.ColumnDefinitions>
+                    <ColumnDefinition Width="*"/>
+                    <ColumnDefinition Width="Auto"/>
+                </Grid.ColumnDefinitions>
+                <TextBlock x:Name="LongText" VerticalAlignment="Center" TextWrapping="Wrap"
+                           FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText2Brush}"/>
+                <Button Grid.Column="1" Style="{StaticResource PaneTextButton}" Height="{StaticResource PaneControlSm}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_Translate}" Click="OnTranslateLong"/>
+            </Grid>
+        </Border>
+
+        <!-- 动作 -->
+        <Grid x:Name="ActionsArea" Margin="0,12,0,0">
+            <Canvas x:Name="ActionHighlightLayer" IsHitTestVisible="False"/>
+            <ItemsControl x:Name="Actions" ItemTemplate="{StaticResource ActionTemplate}" IsTabStop="False">
+                <ItemsControl.ItemsPanel>
+                    <ItemsPanelTemplate>
+                        <StackPanel Orientation="Horizontal"/>
+                    </ItemsPanelTemplate>
+                </ItemsControl.ItemsPanel>
+            </ItemsControl>
+        </Grid>
+
+        <!-- AI 结果 -->
+        <Grid x:Name="ResultArea" Margin="0,8,0,0" Visibility="Collapsed">
+            <Border Height="1" VerticalAlignment="Top" Background="{ThemeResource PaneStrokeBrush}"/>
+            <c:AiCard x:Name="Card" Margin="2,8,2,0"/>
+        </Grid>
+
+        <!-- 样板（NativeAOT 下不按名字查资源） -->
+        <StackPanel Visibility="Collapsed">
+            <TextBlock x:Name="Text1Proto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextMd}" Foreground="{ThemeResource PaneText1Brush}"/>
+            <TextBlock x:Name="Text2Proto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText2Brush}"/>
+            <TextBlock x:Name="Text3Proto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+            <Border x:Name="FillProto" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}"/>
+        </StackPanel>
+    </StackPanel>
+</UserControl>

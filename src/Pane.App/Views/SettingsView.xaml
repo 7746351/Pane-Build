@@ -1,0 +1,93 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  设置窗口（设计负责人）。照原型 prototype/settings.html：整窗一块玻璃，左侧 216 宽导航，右侧分区标题 + 分组列表。
+  分组、行、控件在代码里按原型的 group() / row() 拼（SettingsView.xaml.cs），样式和颜色取自下面隐藏的样板。
+-->
+<UserControl
+    x:Class="Pane.Views.SettingsView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:loc="using:Pane.Localization"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:Pane.Views.Controls"
+    IsTabStop="False">
+
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="216"/>
+            <ColumnDefinition Width="*"/>
+        </Grid.ColumnDefinitions>
+
+        <!-- 左侧导航 -->
+        <Border BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="0,0,1,0" Padding="12,16,12,16">
+            <Grid>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                    <RowDefinition Height="Auto"/>
+                </Grid.RowDefinitions>
+                <StackPanel x:Name="SideTitle" Orientation="Horizontal" Spacing="10" Padding="8,0,8,16" Background="Transparent">
+                    <Image x:Name="Logo" Width="26" Height="26"/>
+                    <TextBlock Text="{x:Bind loc:Strings.Settings_Title}" VerticalAlignment="Center" FontFamily="{StaticResource PaneFontDisplay}" FontSize="{StaticResource PaneTextLg}" FontWeight="SemiBold"
+                               Foreground="{ThemeResource PaneText1Brush}"/>
+                </StackPanel>
+                <!-- 2026-11-23：分组后项多了，放不下时导航自己滚动（不显示滚动条）；2026-11-26 上下边缘渐隐 -->
+                <c:ScrollFade Grid.Row="1" Thumb="False">
+                    <ScrollViewer VerticalScrollBarVisibility="Hidden" HorizontalScrollMode="Disabled">
+                        <Grid>
+                            <!-- 悬停层在下、选中层在上，都是滑动高亮（同文件窗口左侧分类；2026-11-27 issue 93） -->
+                            <Canvas x:Name="NavHoverLayer" IsHitTestVisible="False"/>
+                            <Canvas x:Name="NavLayer" IsHitTestVisible="False"/>
+                            <StackPanel x:Name="Nav" Spacing="2" PointerExited="OnNavPointerExited"/>
+                        </Grid>
+                    </ScrollViewer>
+                </c:ScrollFade>
+                <TextBlock Grid.Row="2" Padding="8,12,8,0" TextWrapping="Wrap" LineHeight="19"
+                           FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"
+                           Text="{x:Bind loc:Strings.Settings_SaveDescription}"/>
+            </Grid>
+        </Border>
+
+        <!-- 右侧内容 -->
+        <Grid Grid.Column="1">
+            <Grid.RowDefinitions>
+                <RowDefinition Height="Auto"/>
+                <RowDefinition Height="*"/>
+            </Grid.RowDefinitions>
+            <!-- 页头收起（2026-11-26，原型 settings.html）：内容往下滚后说明收起、标题缩小一档、下面出现细分隔线 -->
+            <Grid x:Name="Head" Padding="24,20,14,12" Background="Transparent">
+                <Border x:Name="HeadLine" Height="1" VerticalAlignment="Bottom" Margin="0,0,10,-12" Background="{ThemeResource PaneStrokeBrush}" Opacity="0" IsHitTestVisible="False"/>
+                <StackPanel Margin="0,0,40,0">
+                    <TextBlock x:Name="SectionTitle" FontFamily="{StaticResource PaneFontDisplay}" FontSize="{StaticResource PaneTextTitle}" FontWeight="SemiBold" Foreground="{ThemeResource PaneText1Brush}"/>
+                    <TextBlock x:Name="SectionDesc" Margin="0,4,0,0" TextWrapping="Wrap"
+                               FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText2Brush}"/>
+                </StackPanel>
+                <Button x:Name="CloseButton" Style="{StaticResource PaneIconButton}" HorizontalAlignment="Right" VerticalAlignment="Top"
+                        Margin="0,-6,0,0" Click="OnClose" ToolTipService.ToolTip="{x:Bind loc:Strings.Common_CloseEscapeHint}">
+                    <c:PaneIcon Glyph="close" Width="16" Height="16" Foreground="{ThemeResource PaneText2Brush}"/>
+                </Button>
+            </Grid>
+            <c:ScrollFade Grid.Row="1">
+                <ScrollViewer x:Name="Scroller" Padding="24,0,24,24" HorizontalScrollMode="Disabled" HorizontalScrollBarVisibility="Disabled" BringIntoViewOnFocusChange="False">
+                    <StackPanel x:Name="Body"/>
+                </ScrollViewer>
+            </c:ScrollFade>
+        </Grid>
+
+        <!-- 样板：代码从这些隐藏元素的强类型属性取样式、颜色和字体，不按名字查资源（NativeAOT） -->
+        <StackPanel Visibility="Collapsed">
+            <TextBlock x:Name="GroupTitleProto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" FontWeight="SemiBold" Foreground="{ThemeResource PaneText2Brush}"/>
+            <Border x:Name="RowsProto" CornerRadius="{StaticResource PaneRadiusItem}" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}"/>
+            <TextBlock x:Name="LabelProto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextMd}" Foreground="{ThemeResource PaneText1Brush}"/>
+            <TextBlock x:Name="DescProto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+            <TextBlock x:Name="SmallProto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText2Brush}"/>
+            <TextBlock x:Name="SmallStrongProto" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText1Brush}"/>
+            <TextBlock x:Name="MonoProto" FontFamily="{StaticResource PaneFontMono}" FontSize="11" Foreground="{ThemeResource PaneText3Brush}"/>
+            <Border x:Name="FillProto" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}"/>
+            <Border x:Name="SelectedProto" Background="{ThemeResource PaneFillSelectedBrush}"/>
+            <Border x:Name="KbdProto" Style="{StaticResource PaneKbdBorder}"><TextBlock Style="{StaticResource PaneKbdText}"/></Border>
+            <Button x:Name="ButtonProto" Style="{StaticResource PaneTextButton}"/>
+            <Button x:Name="IconButtonProto" Style="{StaticResource PaneIconButton}"/>
+            <c:PaneIcon x:Name="IconProto" Foreground="{ThemeResource PaneText2Brush}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>

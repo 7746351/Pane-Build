@@ -1,0 +1,105 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  截图层（设计负责人，2026-11-27，docs/design.md「截图第一期」，原型 prototype/screenshot.html）。
+  每块显示器一张，宿主在它下面画冻结的画面（Image，物理像素 1:1）。从下往上：马赛克层、标注层（物理像素坐标，整层缩放 1/缩放比例）、
+  压暗（选区 / 吸附框挖空）、选区框和手柄、尺寸标牌、放大镜、底部提示、工具条和参数条。
+  工具条是玻璃胶囊：应用内亚克力，采样的就是下面冻结的画面。
+-->
+<UserControl
+    x:Class="Pane.Views.Screenshot.ScreenshotOverlay"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:Pane.Views.Controls"
+    IsTabStop="True" UseSystemFocusVisuals="False">
+
+    <UserControl.Resources>
+        <!-- 文字标注就地输入：只留输入区，不要系统输入框的底色、边框和清除按钮 -->
+        <Style x:Key="MarkTextBox" TargetType="TextBox">
+            <Setter Property="Background" Value="Transparent"/>
+            <Setter Property="BorderThickness" Value="0"/>
+            <Setter Property="Padding" Value="0"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="AcceptsReturn" Value="True"/>
+            <Setter Property="FontWeight" Value="SemiBold"/>
+            <Setter Property="FontFamily" Value="{StaticResource PaneFontUi}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <ScrollViewer x:Name="ContentElement" Background="Transparent" Padding="{TemplateBinding Padding}"
+                                      HorizontalScrollMode="Disabled" VerticalScrollMode="Disabled"
+                                      HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                                      IsTabStop="False" ZoomMode="Disabled"/>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+        <AcrylicBrush x:Key="BarAcrylicLight" TintColor="#FFF6F6F8" TintOpacity="0.55" TintLuminosityOpacity="0.85" FallbackColor="#F2F6F6F8"/>
+        <AcrylicBrush x:Key="BarAcrylicDark" TintColor="#FF1C1C20" TintOpacity="0.55" TintLuminosityOpacity="0.85" FallbackColor="#F21C1C20"/>
+    </UserControl.Resources>
+
+    <Grid x:Name="Root" Background="Transparent">
+        <Image x:Name="MosaicImage" Stretch="Fill" IsHitTestVisible="False"/>
+        <Canvas x:Name="MarksHost" IsHitTestVisible="False">
+            <Canvas x:Name="MarksLayer"/>
+        </Canvas>
+        <Path x:Name="Dim" Fill="#6B000000" IsHitTestVisible="False">
+            <Path.Data>
+                <GeometryGroup FillRule="EvenOdd">
+                    <RectangleGeometry x:Name="DimOuter"/>
+                    <RectangleGeometry x:Name="DimHole"/>
+                </GeometryGroup>
+            </Path.Data>
+        </Path>
+        <Canvas x:Name="Chrome" IsHitTestVisible="False">
+            <Border x:Name="SnapFrame" BorderThickness="2" BorderBrush="{StaticResource PaneAccentBrush}" Visibility="Collapsed"/>
+            <Border x:Name="SelectionFrame" BorderThickness="1" BorderBrush="#E6FFFFFF" Visibility="Collapsed"/>
+            <Canvas x:Name="Handles" Visibility="Collapsed"/>
+            <Rectangle x:Name="PickedFrame" Stroke="{StaticResource PaneAccentBrush}" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed"/>
+            <Border x:Name="SizeTag" Background="#A6000000" CornerRadius="6" Padding="8,2,8,2" Visibility="Collapsed">
+                <TextBlock x:Name="SizeText" Foreground="White" FontSize="12" LineHeight="18" FontFamily="{StaticResource PaneFontUi}"/>
+            </Border>
+        </Canvas>
+        <Canvas x:Name="EditLayer"/>
+
+        <!-- 放大镜：鼠标右下，像素格 + 物理坐标 + 色值（C 复制） -->
+        <Canvas IsHitTestVisible="False">
+            <Border x:Name="Magnifier" Width="132" CornerRadius="10" Background="#D1141418" Visibility="Collapsed">
+                <StackPanel>
+                    <Image x:Name="MagnifierImage" Stretch="Fill" Width="132" Height="108"/>
+                    <StackPanel Padding="8,6,8,7" Spacing="2">
+                        <TextBlock x:Name="MagnifierPos" Foreground="#E6FFFFFF" FontSize="11" LineHeight="16" FontFamily="{StaticResource PaneFontUi}"/>
+                        <StackPanel Orientation="Horizontal" Spacing="5">
+                            <Border x:Name="MagnifierSwatch" Width="10" Height="10" CornerRadius="3" BorderBrush="#80FFFFFF" BorderThickness="1" VerticalAlignment="Center"/>
+                            <TextBlock x:Name="MagnifierHex" Foreground="White" FontSize="11" LineHeight="16" FontWeight="SemiBold" FontFamily="{StaticResource PaneFontUi}"/>
+                        </StackPanel>
+                        <StackPanel x:Name="MagnifierHint" Orientation="Horizontal" Spacing="5" Opacity="0.75"/>
+                    </StackPanel>
+                </StackPanel>
+            </Border>
+        </Canvas>
+
+        <!-- 底部提示：鼠标用法写成说明文字，按键用键帽 -->
+        <Border x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28" Padding="14,8,14,8"
+                CornerRadius="{StaticResource PaneRadiusChip}" Background="#B8141418" IsHitTestVisible="False">
+            <StackPanel x:Name="HintItems" Orientation="Horizontal" Spacing="14"/>
+        </Border>
+
+        <Canvas>
+            <Border x:Name="Bar" CornerRadius="14" Padding="5" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
+                <StackPanel x:Name="BarItems" Orientation="Horizontal" Spacing="2"/>
+            </Border>
+            <Border x:Name="Props" CornerRadius="12" Padding="8,6,8,6" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
+                <StackPanel x:Name="PropsItems" Orientation="Horizontal" Spacing="6"/>
+            </Border>
+        </Canvas>
+
+        <!-- 样板（不显示）：跟主题走的文字色、悬停底、选中底、描边 -->
+        <StackPanel Visibility="Collapsed">
+            <TextBlock x:Name="Text1Proto" Foreground="{ThemeResource PaneText1Brush}" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}"/>
+            <TextBlock x:Name="Text3Proto" Foreground="{ThemeResource PaneText3Brush}" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}"/>
+            <Border x:Name="HoverProto" Background="{ThemeResource PaneFillHoverBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}"/>
+            <Border x:Name="SelectedProto" Background="{ThemeResource PaneFillSelectedBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}"/>
+        </StackPanel>
+    </Grid>
+</UserControl>
