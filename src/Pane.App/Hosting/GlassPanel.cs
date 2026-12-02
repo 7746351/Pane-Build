@@ -59,7 +59,9 @@ public sealed partial class GlassPanel : IDisposable
     static readonly int WinBuild = Environment.OSVersion.Version.Build;
     bool skipComp;
     internal bool Settled=>!animating&&!resizing&&!rectAnimating&&!revealing;
-    internal bool Active=>!disposing&&(Shown||!Settled||pendingFocus);
+    // skipComp 模式下只在 pendingFocus 期间需要 tick，Settled 后立刻停下 DispatcherQueueTimer
+    // 否则 Shown=true 会让 Active 永远为 true，timer 永不停止 → Win10 后台崩溃
+    internal bool Active=>!disposing&&(pendingFocus||!skipComp&&(Shown||!Settled));
     internal event Action? TickRequested;
     internal readonly nint Visual,Input;
     internal bool Shown {get;private set;}
