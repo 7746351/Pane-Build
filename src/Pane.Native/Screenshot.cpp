@@ -19,7 +19,6 @@
 #include <algorithm>
 #include "ScreenshotBackend.h"
 #include "LivePinChrome.h"
-#include "ScreenshotLongShot.h"
 #include "ScreenshotLongShotFrame.h"
 
 extern "C" __declspec(dllimport) LONG NTAPI RtlGetVersion(OSVERSIONINFOW*);
@@ -34,6 +33,7 @@ using namespace std::chrono_literals;
 
 #include "ScreenshotRecordEncoder.h"
 #include "ScreenshotRecordCapture.h"
+#include "ScreenshotLongShot.h"
 #include "ScreenshotRecordOverlay.h"
 
 // 仅渲染字形遮罩。DirectWrite 按系统字体回落，整个选区无需往返图形设备。

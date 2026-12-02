@@ -112,10 +112,10 @@
             </Border>
         </Canvas>
 
-        <!-- 底部提示：鼠标用法写成说明文字，按键用键帽 -->
-        <Border x:Name="Hint" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28" Padding="14,8,14,8"
-                CornerRadius="{StaticResource PaneRadiusChip}" Background="#B8141418" IsHitTestVisible="False">
-            <StackPanel x:Name="HintItems" Orientation="Horizontal" Spacing="14"/>
+        <!-- 底部提示：鼠标用法写成说明文字，按键用键帽（Tokens 约定胶囊写死高度并用半高作圆角，防 WinUI 把 999 扭成椭圆） -->
+        <Border x:Name="Hint" Height="34" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,28" Padding="14,0,14,0"
+                CornerRadius="17" Background="#B8141418" IsHitTestVisible="False">
+            <StackPanel x:Name="HintItems" Orientation="Horizontal" Spacing="14" VerticalAlignment="Center"/>
         </Border>
 
         <Canvas>

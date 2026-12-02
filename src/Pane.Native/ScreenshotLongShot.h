@@ -1,5 +1,5 @@
 #pragma once
-#include <dxgi1_2.h>
+#include "ScreenshotLongShotAcquire.h"
 #include <memory>
 #include <vector>
 #include <cstring>
@@ -9,15 +9,7 @@ namespace pane::longshot {
 using winrt::com_ptr;
 using winrt::check_hresult;
 
-struct Source {
-    HWND hwnd{};
-    DWORD pid{};
-    RECT area{}, initial{};
-    HMONITOR monitor{};
-    HDC dc{};
-    HBITMAP dib{};
-    HGDIOBJ old{};
-    BYTE* bits{};
+struct DesktopDuplication {
     com_ptr<IDXGIOutputDuplication> duplication;
     com_ptr<ID3D11Device> device;
     com_ptr<ID3D11DeviceContext> context;
@@ -26,44 +18,15 @@ struct Source {
     D3D11_BOX box{};
     std::vector<RECT> dirty;
     std::vector<DXGI_OUTDUPL_MOVE_RECT> moves;
-    int width() const { return area.right-area.left; }
-    int height() const { return area.bottom-area.top; }
 
-    ~Source() {
-        if (old) SelectObject(dc,old);
-        if (dib) DeleteObject(dib);
-        if (dc) DeleteDC(dc);
-    }
-    RECT location() const {
-        if (!hwnd) return area;
-        RECT now{};
-        DWORD owner{};
-        if (!GetWindowThreadProcessId(hwnd,&owner) || owner!=pid || IsIconic(hwnd) || IsHungAppWindow(hwnd) || !IsWindowVisible(hwnd) ||
-            !GetWindowRect(hwnd,&now) || now.right-now.left!=initial.right-initial.left ||
-            now.bottom-now.top!=initial.bottom-initial.top) winrt::throw_hresult(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
-        RECT r=area;
-        OffsetRect(&r,now.left-initial.left,now.top-initial.top);
-        return r;
-    }
-    void open() {
-        if (hwnd) {
-            if (!GetWindowThreadProcessId(hwnd,&pid) || !GetWindowRect(hwnd,&initial) || IsIconic(hwnd)) winrt::throw_hresult(E_INVALIDARG);
-            RECT clipped{};
-            if (!IntersectRect(&clipped,&area,&initial) || !EqualRect(&clipped,&area)) winrt::throw_hresult(E_INVALIDARG);
-            dc=CreateCompatibleDC(nullptr);
-            BITMAPINFO info{};
-            info.bmiHeader={sizeof(BITMAPINFOHEADER),initial.right-initial.left,initial.top-initial.bottom,1,32,BI_RGB};
-            dib=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&bits),nullptr,0);
-            if (!dc || !dib) winrt::throw_hresult(E_OUTOFMEMORY);
-            old=SelectObject(dc,dib);
-            return;
-        }
-        monitor=MonitorFromPoint({area.left,area.top},MONITOR_DEFAULTTONULL);
+    HRESULT open(RECT area,HMONITOR monitor) {
         com_ptr<IDXGIFactory1> factory;
         check_hresult(CreateDXGIFactory1(__uuidof(IDXGIFactory1),factory.put_void()));
         for (UINT a=0;;a++) {
             com_ptr<IDXGIAdapter1> adapter;
-            check_hresult(factory->EnumAdapters1(a,adapter.put()));
+            auto result=factory->EnumAdapters1(a,adapter.put());
+            if (result==DXGI_ERROR_NOT_FOUND) return result;
+            check_hresult(result);
             for (UINT o=0;;o++) {
                 com_ptr<IDXGIOutput> output;
                 auto hr=adapter->EnumOutputs(o,output.put());
@@ -78,7 +41,7 @@ struct Source {
                     nullptr,0,D3D11_SDK_VERSION,device.put(),nullptr,context.put()));
                 check_hresult(output.as<IDXGIOutput1>()->DuplicateOutput(device.get(),duplication.put()));
                 rotation=desc.Rotation;
-                LONG x=area.left-r.left, y=area.top-r.top, w=width(), h=height();
+                LONG x=area.left-r.left, y=area.top-r.top, w=area.right-area.left, h=area.bottom-area.top;
                 LONG mw=r.right-r.left, mh=r.bottom-r.top;
                 RECT crop{x,y,x+w,y+h};
                 if (rotation==DXGI_MODE_ROTATION_ROTATE90) crop={y,mw-x-w,y+h,mw-x};
@@ -91,59 +54,202 @@ struct Source {
                 texture.Format=DXGI_FORMAT_B8G8R8A8_UNORM; texture.Usage=D3D11_USAGE_STAGING;
                 texture.CPUAccessFlags=D3D11_CPU_ACCESS_READ;
                 check_hresult(device->CreateTexture2D(&texture,nullptr,staging.put()));
-                return;
+                return S_OK;
             }
         }
     }
-    HRESULT read(BYTE* dest,bool first) {
-        location();
-        int w=width(), h=height();
-        if (hwnd) {
-            if (!PrintWindow(hwnd,dc,2)) return E_FAIL;
-            GdiFlush();
-            int pitch=(initial.right-initial.left)*4;
-            auto start=bits+size_t(area.top-initial.top)*pitch+(area.left-initial.left)*4;
-            for (int y=0;y<h;y++) memcpy(dest+size_t(y)*w*4,start+size_t(y)*pitch,w*4);
-        } else {
-            DXGI_OUTDUPL_FRAME_INFO info{};
-            com_ptr<IDXGIResource> resource;
-            auto hr=duplication->AcquireNextFrame(first?1000:0,&info,resource.put());
-            if (hr==DXGI_ERROR_WAIT_TIMEOUT) return first?hr:S_FALSE;
-            check_hresult(hr);
-            struct Release { IDXGIOutputDuplication* dup; ~Release(){dup->ReleaseFrame();} } release{duplication.get()};
-            if (!first && !info.LastPresentTime.QuadPart) return S_FALSE;
-            if (!first && rotation==DXGI_MODE_ROTATION_IDENTITY && info.TotalMetadataBufferSize) {
-                // 只移动了鼠标或其它窗口刷新时，不下载选区纹理。
-                UINT size=info.TotalMetadataBufferSize,dirtyBytes{},moveBytes{};
-                dirty.resize((size+sizeof(RECT)-1)/sizeof(RECT));
-                moves.resize((size+sizeof(DXGI_OUTDUPL_MOVE_RECT)-1)/sizeof(DXGI_OUTDUPL_MOVE_RECT));
-                if (SUCCEEDED(duplication->GetFrameDirtyRects(size,dirty.data(),&dirtyBytes)) &&
-                    SUCCEEDED(duplication->GetFrameMoveRects(size,moves.data(),&moveBytes))) {
-                    RECT region{LONG(box.left),LONG(box.top),LONG(box.right),LONG(box.bottom)};
-                    auto hits=[&](const RECT& r){RECT intersection{};return IntersectRect(&intersection,&region,&r)!=FALSE;};
-                    bool touched=std::any_of(dirty.begin(),dirty.begin()+dirtyBytes/sizeof(RECT),hits);
-                    for (size_t i=0;!touched && i<moveBytes/sizeof(DXGI_OUTDUPL_MOVE_RECT);i++) touched=hits(moves[i].DestinationRect);
-                    if (!touched) return S_FALSE;
-                }
+    HRESULT copy(const DXGI_OUTDUPL_FRAME_INFO& info,IDXGIResource* resource,BYTE* dest,bool first,int w,int h) {
+        if (!first && rotation==DXGI_MODE_ROTATION_IDENTITY && info.TotalMetadataBufferSize) {
+            // 只移动了鼠标或其它窗口刷新时，不下载选区纹理。
+            UINT size=info.TotalMetadataBufferSize,dirtyBytes{},moveBytes{};
+            dirty.resize((size+sizeof(RECT)-1)/sizeof(RECT));
+            moves.resize((size+sizeof(DXGI_OUTDUPL_MOVE_RECT)-1)/sizeof(DXGI_OUTDUPL_MOVE_RECT));
+            if (SUCCEEDED(duplication->GetFrameDirtyRects(size,dirty.data(),&dirtyBytes)) &&
+                SUCCEEDED(duplication->GetFrameMoveRects(size,moves.data(),&moveBytes))) {
+                RECT region{LONG(box.left),LONG(box.top),LONG(box.right),LONG(box.bottom)};
+                auto hits=[&](const RECT& r){RECT intersection{};return IntersectRect(&intersection,&region,&r)!=FALSE;};
+                bool touched=std::any_of(dirty.begin(),dirty.begin()+dirtyBytes/sizeof(RECT),hits);
+                for (size_t i=0;!touched && i<moveBytes/sizeof(DXGI_OUTDUPL_MOVE_RECT);i++) touched=hits(moves[i].DestinationRect);
+                if (!touched) return S_FALSE;
             }
-            context->CopySubresourceRegion(staging.get(),0,0,0,0,resource.as<ID3D11Texture2D>().get(),0,&box);
-            D3D11_MAPPED_SUBRESOURCE map{};
-            check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&map));
-            for (int y=0;y<h;y++) {
-                auto data=static_cast<BYTE*>(map.pData);
-                if (rotation<=DXGI_MODE_ROTATION_IDENTITY) memcpy(dest+size_t(y)*w*4,data+size_t(y)*map.RowPitch,w*4);
-                else for (int x=0;x<w;x++) {
-                    int sx=x,sy=y;
-                    if (rotation==DXGI_MODE_ROTATION_ROTATE90) {sx=y;sy=w-1-x;}
-                    if (rotation==DXGI_MODE_ROTATION_ROTATE180) {sx=w-1-x;sy=h-1-y;}
-                    if (rotation==DXGI_MODE_ROTATION_ROTATE270) {sx=h-1-y;sy=x;}
-                    memcpy(dest+(size_t(y)*w+x)*4,data+size_t(sy)*map.RowPitch+sx*4,4);
-                }
-            }
-            context->Unmap(staging.get(),0);
         }
-        for (size_t i=3;i<size_t(w)*h*4;i+=4) dest[i]=255;
+        com_ptr<ID3D11Texture2D> texture;
+        check_hresult(resource->QueryInterface(IID_PPV_ARGS(texture.put())));
+        context->CopySubresourceRegion(staging.get(),0,0,0,0,texture.get(),0,&box);
+        D3D11_MAPPED_SUBRESOURCE map{};
+        check_hresult(context->Map(staging.get(),0,D3D11_MAP_READ,0,&map));
+        for (int y=0;y<h;y++) {
+            auto data=static_cast<BYTE*>(map.pData);
+            if (rotation<=DXGI_MODE_ROTATION_IDENTITY) memcpy(dest+size_t(y)*w*4,data+size_t(y)*map.RowPitch,w*4);
+            else for (int x=0;x<w;x++) {
+                int sx=x,sy=y;
+                if (rotation==DXGI_MODE_ROTATION_ROTATE90) {sx=y;sy=w-1-x;}
+                if (rotation==DXGI_MODE_ROTATION_ROTATE180) {sx=w-1-x;sy=h-1-y;}
+                if (rotation==DXGI_MODE_ROTATION_ROTATE270) {sx=h-1-y;sy=x;}
+                memcpy(dest+(size_t(y)*w+x)*4,data+size_t(sy)*map.RowPitch+sx*4,4);
+            }
+        }
+        context->Unmap(staging.get(),0);
         return S_OK;
+    }
+
+    HRESULT read(BYTE* dest,bool first,int w,int h) {
+        com_ptr<IDXGIResource> resource;
+        return readPresentedFrame(first,300,GetTickCount64,[&](DWORD timeout,DXGI_OUTDUPL_FRAME_INFO& info) {
+            return duplication->AcquireNextFrame(timeout,&info,resource.put());
+        },[&] { resource=nullptr; duplication->ReleaseFrame(); },[&](const DXGI_OUTDUPL_FRAME_INFO& info) {
+            return copy(info,resource.get(),dest,first,w,h);
+        });
+    }
+};
+
+struct Dib {
+    HDC dc{};
+    HBITMAP bitmap{};
+    HGDIOBJ old{};
+    BYTE* bits{};
+    int stride{};
+    ~Dib() {
+        if (old) SelectObject(dc,old);
+        if (bitmap) DeleteObject(bitmap);
+        if (dc) DeleteDC(dc);
+    }
+    void open(int w,int h) {
+        dc=CreateCompatibleDC(nullptr);
+        winrt::check_bool(dc);
+        BITMAPINFO info{};
+        info.bmiHeader={sizeof(BITMAPINFOHEADER),w,-h,1,32,BI_RGB};
+        bitmap=CreateDIBSection(dc,&info,DIB_RGB_COLORS,reinterpret_cast<void**>(&bits),nullptr,0);
+        winrt::check_bool(bitmap);
+        old=SelectObject(dc,bitmap);
+        winrt::check_bool(old);
+        stride=w*4;
+    }
+};
+
+struct Source {
+    HWND hwnd{};
+    DWORD pid{};
+    RECT area{},initial{};
+    std::unique_ptr<DesktopDuplication> desktop;
+    std::unique_ptr<pane_record::Capture> graphics;
+    std::unique_ptr<Dib> dib;
+    std::unique_ptr<Source> region;
+    int width() const { return area.right-area.left; }
+    int height() const { return area.bottom-area.top; }
+    size_t bytes() const { return size_t(width())*height()*4; }
+
+    RECT location() const {
+        if (!hwnd) return area;
+        RECT now{};
+        DWORD owner{};
+        if (!GetWindowThreadProcessId(hwnd,&owner) || owner!=pid || IsIconic(hwnd) || IsHungAppWindow(hwnd) || !IsWindowVisible(hwnd) ||
+            !GetWindowRect(hwnd,&now) || now.right-now.left!=initial.right-initial.left ||
+            now.bottom-now.top!=initial.bottom-initial.top) winrt::throw_hresult(HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE));
+        RECT r=area;
+        OffsetRect(&r,now.left-initial.left,now.top-initial.top);
+        return r;
+    }
+    void openDib(int w,int h) {
+        DWORD affinity{};
+        if (hwnd && GetWindowDisplayAffinity(hwnd,&affinity) && affinity!=WDA_NONE)
+            winrt::throw_hresult(E_ACCESSDENIED);
+        dib=std::make_unique<Dib>();
+        dib->open(w,h);
+    }
+    bool openGraphics() {
+        try {
+            graphics=std::make_unique<pane_record::Capture>(hwnd,area,width(),height(),false);
+            return true;
+        } catch (const winrt::hresult_error&) { return false; }
+    }
+    void open() {
+        if (hwnd) {
+            if (!GetWindowThreadProcessId(hwnd,&pid) || !GetWindowRect(hwnd,&initial) || IsIconic(hwnd)) winrt::throw_hresult(E_INVALIDARG);
+            RECT clipped{};
+            if (!IntersectRect(&clipped,&area,&initial) || !EqualRect(&clipped,&area)) winrt::throw_hresult(E_INVALIDARG);
+            if (!openGraphics()) openDib(initial.right-initial.left,initial.bottom-initial.top);
+            return;
+        }
+        auto monitor=MonitorFromPoint({area.left,area.top},MONITOR_DEFAULTTONULL);
+        if (!monitor) winrt::throw_hresult(DXGI_ERROR_NOT_FOUND);
+        MONITORINFO info{sizeof(info)};
+        winrt::check_bool(GetMonitorInfoW(monitor,&info));
+        if (area.right>info.rcMonitor.right || area.bottom>info.rcMonitor.bottom) winrt::throw_hresult(E_INVALIDARG);
+        desktop=std::make_unique<DesktopDuplication>();
+        try {
+            if (SUCCEEDED(desktop->open(area,monitor))) return;
+        } catch (const winrt::hresult_error&) {}
+        desktop.reset();
+        if (!openGraphics()) openDib(width(),height());
+    }
+    HRESULT readGraphics(BYTE* dest,bool first,const RECT& current) {
+        const auto deadline=GetTickCount64()+500;
+        RECT bounds{};
+        for (;;) {
+            auto hr=graphics->read(dest,&bounds,hwnd?&current:nullptr);
+            if (hr!=S_FALSE || !first) return hr;
+            if (GetTickCount64()>=deadline) return DXGI_ERROR_WAIT_TIMEOUT;
+            Sleep(4);
+        }
+    }
+    HRESULT screenCopy(BYTE* dest) {
+        HDC screen=GetDC(nullptr);
+        if (!screen) return E_FAIL;
+        BOOL ok=BitBlt(dib->dc,0,0,width(),height(),screen,area.left,area.top,SRCCOPY|CAPTUREBLT);
+        ReleaseDC(nullptr,screen);
+        if (!ok || !GdiFlush()) return E_FAIL;
+        memcpy(dest,dib->bits,bytes());
+        return S_OK;
+    }
+    HRESULT readRegion(BYTE* dest,bool first,const RECT& current) {
+        if (!region || !EqualRect(&current,&region->area)) {
+            region=std::make_unique<Source>();
+            region->area=current;
+            check_hresult(DwmFlush());
+            region->open();
+            first=true;
+        }
+        return region->readPixels(dest,first,current);
+    }
+    HRESULT readPixels(BYTE* dest,bool first,const RECT& current) {
+        if (region) return readRegion(dest,first,current);
+        if (desktop) {
+            if (!first) return desktop->read(dest,false,width(),height());
+            HRESULT hr;
+            try { hr=desktop->read(dest,true,width(),height()); }
+            catch (const winrt::hresult_error& e) { hr=e.code(); }
+            // 即使驱动报告有桌面更新，首帧全黑也用独立的合成面确认。真黑在回读后照常保留。
+            if (hr==S_OK) {
+                auto pixels=reinterpret_cast<const DWORD*>(dest);
+                if (std::any_of(pixels,pixels+bytes()/4,[](DWORD pixel){return (pixel&0xffffff)!=0;})) return S_OK;
+            }
+            desktop.reset();
+            if (!openGraphics()) openDib(width(),height());
+        }
+        if (graphics) {
+            HRESULT hr;
+            try { hr=readGraphics(dest,first,current); }
+            catch (const winrt::hresult_error& e) { hr=e.code(); }
+            if (!first) return hr;
+            if (hr==S_OK && std::any_of(dest,dest+bytes(),[](BYTE value){return value!=0;})) return hr;
+            graphics.reset();
+            if (hwnd) openDib(initial.right-initial.left,initial.bottom-initial.top);
+            else openDib(width(),height());
+        }
+        if (!hwnd) return screenCopy(dest);
+
+        auto start=dib->bits+size_t(area.top-initial.top)*dib->stride+(area.left-initial.left)*4;
+        if (readPrintedArea(start,dib->stride,dest,width()*4,height(),[&]{return PrintWindow(hwnd,dib->dc,2) && GdiFlush();}))
+            return S_OK;
+        dib.reset();
+        return readRegion(dest,true,current);
+    }
+    HRESULT read(BYTE* dest,bool first) {
+        auto hr=readPixels(dest,first,location());
+        if (hr==S_OK)
+            for (size_t i=3;i<bytes();i+=4) dest[i]=255;
+        return hr;
     }
 };
 

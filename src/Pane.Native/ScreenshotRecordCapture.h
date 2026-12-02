@@ -50,7 +50,7 @@ struct Capture {
         try { session.Close(); } catch (...) {}
         try { pool.Close(); } catch (...) {}
     }
-    HRESULT read(BYTE* dest, RECT* bounds) {
+    HRESULT read(BYTE* dest, RECT* bounds, const RECT* windowCrop=nullptr) {
         if (closed->load() || (window && !IsWindow(window))) return HRESULT_FROM_WIN32(ERROR_INVALID_WINDOW_HANDLE);
         if (window && FAILED(DwmGetWindowAttribute(window,DWMWA_EXTENDED_FRAME_BOUNDS,bounds,sizeof(RECT))))
             check_bool(GetWindowRect(window,bounds));
@@ -71,6 +71,17 @@ struct Capture {
             ->GetInterface(IID_PPV_ARGS(source.put())));
         int x=window?0:area.left-monitorBounds.left, y=window?0:area.top-monitorBounds.top;
         int sw=window?size.Width:area.right-area.left, sh=window?size.Height:area.bottom-area.top;
+        if (windowCrop) {
+            // 长截图保留原始物理像素。不同窗口的捕获面可能包含或省略不可见的调整大小边框。
+            RECT origin=*bounds;
+            if (origin.right-origin.left!=size.Width || origin.bottom-origin.top!=size.Height) {
+                if (!GetWindowRect(window,&origin) || origin.right-origin.left!=size.Width ||
+                    origin.bottom-origin.top!=size.Height) return E_BOUNDS;
+            }
+            x=windowCrop->left-origin.left; y=windowCrop->top-origin.top;
+            sw=width; sh=height;
+            if (x<0 || y<0) return E_BOUNDS;
+        }
         if (x+sw>size.Width || y+sh>size.Height) return E_BOUNDS;
         if (stagingWidth!=sw || stagingHeight!=sh) {
             staging=nullptr;

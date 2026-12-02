@@ -17,6 +17,7 @@ struct Sprite {
     BYTE* pixels=nullptr;
     int w=0,h=0,x=0,y=0;
     bool visible=false;
+    BYTE opacity=255;
     RECT clip{};
     void open(bool exclude) {
         hwnd=CreateWindowExW(WS_EX_LAYERED|WS_EX_TRANSPARENT|WS_EX_NOACTIVATE|WS_EX_TOPMOST|WS_EX_TOOLWINDOW,
@@ -37,7 +38,7 @@ struct Sprite {
         }
         memset(pixels,0,size_t(w)*h*4);
     }
-    void present(int left,int top,const RECT* limit=nullptr) {
+    void present(int left,int top,const RECT* limit=nullptr,BYTE alpha=255) {
         if(limit) {
             RECT r{std::max(0L,limit->left-left),std::max(0L,limit->top-top),
                 std::min(LONG(w),limit->right-left),std::min(LONG(h),limit->bottom-top)};
@@ -48,10 +49,10 @@ struct Sprite {
             }
         }
         POINT pos{left,top}, origin{}; SIZE size{w,h};
-        BLENDFUNCTION blend{AC_SRC_OVER,0,255,AC_SRC_ALPHA};
+        BLENDFUNCTION blend{AC_SRC_OVER,0,alpha,AC_SRC_ALPHA};
         check_bool(UpdateLayeredWindow(hwnd,nullptr,&pos,&size,dc,&origin,0,&blend,ULW_ALPHA));
         if (!visible) ShowWindow(hwnd,SW_SHOWNOACTIVATE);
-        x=left;y=top;visible=true;
+        x=left;y=top;visible=true;opacity=alpha;
     }
     void hide() { if (visible) ShowWindow(hwnd,SW_HIDE); visible=false; }
     void release() {
@@ -171,12 +172,12 @@ struct Overlay {
         if(text && *text) labels=text;
         auto now=GetTickCount64();
         float scale=GetDpiForWindow(border.hwnd)/96.f;
-        auto surface=[&](Sprite& sprite,int width,int height,auto draw,int x,int y) {
+        auto surface=[&](Sprite& sprite,int width,int height,auto draw,int x,int y,BYTE opacity=255) {
             sprite.buffer(width,height);
             { Bitmap surface(width,height,width*4,PixelFormat32bppPARGB,sprite.pixels);
               Graphics g(&surface);g.SetSmoothingMode(SmoothingModeAntiAlias);g.ScaleTransform(scale,scale);
               draw(g); }
-            sprite.present(x,y,&area);++revision;
+            sprite.present(x,y,&area,opacity);++revision;
         };
         for(auto& click:clicks) {
             if(!click.time || now-click.time>=450) {
@@ -195,8 +196,14 @@ struct Overlay {
         }
         if(pressed && now-pressed<1500 && !labels.empty()) {
             auto age=now-pressed;
-            if(keys.visible && age<1200 && !text) return;
-            float opacity=age<=1200?1.f:(1500-age)/300.f;
+            BYTE opacity=age<=1200?255:BYTE((1500-age)*255/300);
+            if (keys.visible && !text) {
+                if (keys.opacity!=opacity) {
+                    keys.present(keys.x,keys.y,&area,opacity);
+                    ++revision;
+                }
+                return;
+            }
             Font font(L"Segoe UI",13,FontStyleRegular,UnitPixel);
             std::vector<std::wstring> names;
             size_t start=0,end;
@@ -209,11 +216,12 @@ struct Overlay {
                 widths.push_back(ceilf(bounds.Width)+10);total+=widths.back()+4;}
             int w=int(ceil(total*scale)),h=int(ceil(36*scale));
             surface(keys,w,h,[&](Graphics& g){
-                SolidBrush background(Color(BYTE(199*opacity),20,20,24)),cap(Color(BYTE(41*opacity),255,255,255)),ink(Color(BYTE(255*opacity),255,255,255));
+                g.SetTextRenderingHint(TextRenderingHintAntiAlias);
+                SolidBrush background(Color(199,20,20,24)),cap(Color(41,255,255,255)),ink(Color(255,255,255,255));
                 roundFill(g,background,{0,0,total,36},10);float x=10;
                 for(size_t i=0;i<names.size();i++){roundFill(g,cap,{x,6,widths[i],24},6);
                     g.DrawString(names[i].c_str(),-1,&font,PointF{x+5,9},&ink);x+=widths[i]+4;}
-            },area.left+int(16*scale),area.bottom-h-int(16*scale));
+            },area.left+int(16*scale),area.bottom-h-int(16*scale),opacity);
         } else if(keys.visible) {keys.hide();++revision;}
     }
     // 窗口 WGC 不含另一个顶层窗口。把刚提交给桌面合成器的同一份预乘像素画入窗口帧。
@@ -228,7 +236,10 @@ struct Overlay {
                 for(int x=std::max(dx,ox);x<std::min(w-dx,ox+int(sprite->w*s));x++){
                     auto src=sprite->pixels+4*(size_t(int((y-oy)/s))*sprite->w+int((x-ox)/s));
                     auto d=dest+4*(size_t(y)*w+x);
-                    for(int i=0;i<3;i++) d[i]=BYTE(src[i]+d[i]*(255-src[3])/255);
+                    // 与分层窗口相同，在按键各层完成合成后才对整张预乘位图应用透明度。
+                    auto scaled=[&](int value){return (value*sprite->opacity+127)/255;};
+                    int alpha=scaled(src[3]);
+                    for(int i=0;i<3;i++) d[i]=BYTE(scaled(src[i])+d[i]*(255-alpha)/255);
                 }
         };
         for(auto& click:clicks) composite(&click.sprite);

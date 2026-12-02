@@ -148,10 +148,10 @@
                 </c:ScrollFade>
                 <TextBlock x:Name="NoneText" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Center"
                            FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText3Brush}"/>
-                <!-- 撤销条：删除后 5 秒 -->
-                <Border x:Name="UndoBar" Grid.Row="1" Visibility="Collapsed" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
-                        Padding="14,6,6,6" CornerRadius="{StaticResource PaneRadiusChip}" Background="{ThemeResource PaneFillSelectedBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1">
-                    <StackPanel Orientation="Horizontal" Spacing="12">
+                <!-- 撤销条：删除后 5 秒（写死高度并用半高作圆角，防 WinUI 把 999 扭成椭圆） -->
+                <Border x:Name="UndoBar" Grid.Row="1" Visibility="Collapsed" Height="42" HorizontalAlignment="Center" VerticalAlignment="Bottom" Margin="0,0,0,14"
+                        Padding="14,0,6,0" CornerRadius="21" Background="{ThemeResource PaneFillSelectedBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1">
+                    <StackPanel Orientation="Horizontal" Spacing="12" VerticalAlignment="Center">
                         <TextBlock x:Name="UndoText" VerticalAlignment="Center" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" Foreground="{ThemeResource PaneText1Brush}"/>
                         <Button Style="{StaticResource PaneTextButton}" Height="{StaticResource PaneControlSm}" CornerRadius="14" Click="OnUndo" IsTabStop="False">
                             <StackPanel Orientation="Horizontal" Spacing="6">

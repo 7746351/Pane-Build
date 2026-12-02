@@ -3,6 +3,7 @@ using Pane.Services;
 using Pane.Settings;
 using System.Diagnostics;
 using System.Runtime.InteropServices;
+using System.Runtime.InteropServices.WindowsRuntime;
 using Microsoft.UI.Xaml.Controls;
 using Windows.UI.Composition;
 
@@ -537,6 +538,89 @@ public sealed partial class App
         }
     }
 
+    static async Task<ScreenshotImage> ReadLongShotPng(string file)
+    {
+        using var bytes=File.OpenRead(file);
+        using var stream=bytes.AsRandomAccessStream();
+        var decoder=await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
+        var data=await decoder.GetPixelDataAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
+            Windows.Graphics.Imaging.BitmapAlphaMode.Straight,new(),Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation,
+            Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
+        return new((int)decoder.PixelWidth,(int)decoder.PixelHeight,data.DetachPixelData());
+    }
+
+    async Task ProbeLongShotBrowser(nint hwnd,List<string> log,Action<bool,string> check)
+    {
+        log.Add("WebView2 DPR / GPU " + Environment.GetEnvironmentVariable("PANE_VERIFY_BROWSER_RENDERER"));
+        using var service=new ScreenshotService(Store.DirectoryPath,false) { ScrollInput=new FixtureWheel(hwnd) };
+        service.Apply(new(null,LongShotTrim:false));
+        Native.GetWindowRect(hwnd,out var r);
+        var area=new ScreenRect(r.Left+20,r.Top+12,80,60);
+        async Task Scroll(int offset)
+        {
+            SendMessageW(hwnd,0x8001,offset,0);
+            var watch=Stopwatch.StartNew();
+            while (SendMessageW(hwnd,0x8002,0,0)!=offset) {
+                if (watch.ElapsedMilliseconds>4000) throw new TimeoutException("浏览器滚动");
+                await Task.Delay(20);
+            }
+        }
+        bool Matches(ScreenshotImage? image,int top,int rows)
+        {
+            if (image==null || image.Width!=area.Width || image.Height!=rows) return false;
+            for(int y=0;y<rows;y++) for(int x=0;x<area.Width;x++) {
+                int i=(y*area.Width+x)*4, sx=x+20, sy=y+top;
+                if(image.Pixels[i]!=(byte)(17*sy+5*sx+3) || image.Pixels[i+1]!=(byte)(3*sx+17) ||
+                    image.Pixels[i+2]!=(byte)(7*sy+41) || image.Pixels[i+3]!=255) return false;
+            }
+            return true;
+        }
+        var view=new Views.Screenshot.LongShotView();
+        bool PreviewMatches(LongShotProgress progress,int top)
+        {
+            view.Apply(progress,false,1);
+            var image=(Image)view.FindName("PreviewImage");
+            var bitmap=(Microsoft.UI.Xaml.Media.Imaging.WriteableBitmap)image.Source;
+            return Matches(new(bitmap.PixelWidth,bitmap.PixelHeight,bitmap.PixelBuffer.ToArray()),top,60);
+        }
+        foreach(nint target in new nint[]{0,hwnd}) {
+            string name=target==0?"自由选区":"吸附窗口";
+            await Scroll(0);
+            // 用实际截图宿主盖住夹具内的选区，调用产品的关窗路径。窗口采集时保持遮挡。
+            using var session=new CancellationTokenSource();
+            var cover=new Hosting.ScreenshotWindow(area,false);
+            screenshotSession=session;
+            screenshotWindows.Add(cover);
+            try {
+                cover.SetContent(new Grid { Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(Microsoft.UI.Colors.Magenta) });
+                cover.Show(false);
+                uint color=0;
+                var painted=Stopwatch.StartNew();
+                while(color!=0x00ff00ff && painted.ElapsedMilliseconds<3000) {
+                    await Task.Delay(20);
+                    var dc=GetDC(0);
+                    try {color=GetPixel(dc,area.X+40,area.Y+30);}
+                    finally {ReleaseDC(0,dc);}
+                }
+                check(color==0x00ff00ff,name+"选区内已显示测试遮罩");
+                if (target==0) CloseScreenshot();
+                using var shot=service.StartLongShot(area,target,80,60)!;
+                check(PreviewMatches(shot.Progress,12),name+"面板首帧位图逐像素匹配浏览器");
+                await Scroll(24);
+                var watch=Stopwatch.StartNew();
+                while(shot.Progress.Height==60 && watch.ElapsedMilliseconds<6000) await Task.Delay(30);
+                check(shot.Progress.Height==84 && PreviewMatches(shot.Progress,36),name+"滚动追加和面板预览");
+                check(Matches(await shot.ComposeAsync(default),12,84),name+"合成逐像素匹配整页");
+                var png=await shot.SaveAsync(Store.DirectoryPath,default);
+                check(Matches(await ReadLongShotPng(png),12,84),name+"保存后解码逐像素匹配整页");
+            } finally {CloseScreenshot();}
+            var black=area with {X=r.Left+2,Width=8};
+            using var dark=service.StartLongShot(black,target,8,60)!;
+            var pixels=(await dark.ComposeAsync(default)).Pixels;
+            check(pixels.Length==8*60*4 && pixels.Select((b,i)=>b==(i%4==3?255:0)).All(ok=>ok),name+"保留不透明纯黑内容");
+        }
+    }
+
     async Task ProbeLongShot(nint hwnd,List<string> log,Action<bool,string> check)
     {
         static async Task Until(Func<bool> predicate,string name)
@@ -544,16 +628,6 @@ public sealed partial class App
             var watch=Stopwatch.StartNew();
             while (!predicate() && watch.ElapsedMilliseconds<4000) await Task.Delay(30);
             if (!predicate()) throw new TimeoutException(name);
-        }
-        static async Task<ScreenshotImage> ReadImage(string file)
-        {
-            using var bytes=File.OpenRead(file);
-            using var stream=bytes.AsRandomAccessStream();
-            var decoder=await Windows.Graphics.Imaging.BitmapDecoder.CreateAsync(stream);
-            var data=await decoder.GetPixelDataAsync(Windows.Graphics.Imaging.BitmapPixelFormat.Bgra8,
-                Windows.Graphics.Imaging.BitmapAlphaMode.Straight,new(),Windows.Graphics.Imaging.ExifOrientationMode.IgnoreExifOrientation,
-                Windows.Graphics.Imaging.ColorManagementMode.DoNotColorManage);
-            return new((int)decoder.PixelWidth,(int)decoder.PixelHeight,data.DetachPixelData());
         }
         var input=new FixtureWheel(hwnd);
         using var service=new ScreenshotService(Store.DirectoryPath,true) { ScrollInput=input };
@@ -574,7 +648,7 @@ public sealed partial class App
         finally { EndLongShot(); }
         ILongShot Start()=>service.StartLongShot(area,hwnd,120,72)??throw new InvalidOperationException();
         void MoveTo(int y)=>SendMessageW(hwnd,0x8001,y,0);
-        var expected=await ReadImage(output+"-page.png");
+        var expected=await ReadLongShotPng(output+"-page.png");
         int requests=0;
         service.Requested+=(_,_)=>requests++;
         var message=ScreenshotMessageWindow();
@@ -624,7 +698,7 @@ public sealed partial class App
             var image=await shot.ComposeAsync(default);
             check(image.Width==expected.Width && image.Height==expected.Height && image.Pixels.SequenceEqual(expected.Pixels),"文字、图案、色块和固定区整页逐像素一致");
             string saved=await shot.SaveAsync(Path.Combine(Store.DirectoryPath,"long"),default);
-            var png=await ReadImage(saved);
+            var png=await ReadLongShotPng(saved);
             check(png.Width==image.Width && png.Height==image.Height && png.Pixels.SequenceEqual(image.Pixels),"WIC 回读 PNG 与复制图一致");
         }
         SendMessageW(message,0x312,1,0);
@@ -903,6 +977,14 @@ public sealed partial class App
                     byte[] copy=new byte[a.Width*a.Height*4];
                     ScreenshotRecordNative.PaneRecordBlend(echo,copy,a.Width,a.Height,new(a));
                     check(copy.Any(x=>x!=0),"窗口帧包含组合键键帽");
+                    await Task.Delay(1340);
+                    Marshal.ThrowExceptionForHR(ScreenshotRecordNative.PaneRecordAnimate(echo,null));
+                    byte[] fading=new byte[copy.Length];
+                    ScreenshotRecordNative.PaneRecordBlend(echo,fading,a.Width,a.Height,new(a));
+                    int peak=copy.Max(), remaining=fading.Max();
+                    check(remaining>0 && remaining<peak && copy.Select((b,i)=>
+                        Math.Abs(fading[i]-b*remaining/(double)peak)<=2).All(ok=>ok),
+                        "淡出时字形边缘、键帽和底色按相同比例衰减");
                 } finally {ScreenshotRecordNative.PaneRecordOverlayClose(echo);}
             }
             if(service.RecordSupport.HasFlag(RecordSupport.Mp4)) {
@@ -961,6 +1043,11 @@ public sealed partial class App
         }
         try
         {
+            if (demo && long.TryParse(Environment.GetEnvironmentVariable("PANE_VERIFY_BROWSER_WINDOW"),out var browserWindow)) {
+                await ProbeLongShotBrowser((nint)browserWindow,log,Check);
+                log.Add("PASS screenshot-182");
+                return;
+            }
             if (demo && long.TryParse(Environment.GetEnvironmentVariable("PANE_VERIFY_LONG_WINDOW"),out long longWindow))
             {
                 Diagnostics.SetupProbe.RequireHiddenDesktop();
