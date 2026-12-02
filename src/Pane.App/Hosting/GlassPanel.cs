@@ -57,6 +57,7 @@ public sealed partial class GlassPanel : IDisposable
     readonly bool demo=Environment.GetEnvironmentVariable("PANE_DEMO")=="1";
     static readonly bool NoComposition = Environment.GetEnvironmentVariable("PANE_NO_COMPOSITION")=="1";
     static readonly int WinBuild = Environment.OSVersion.Version.Build;
+    bool skipComp;
     internal bool Settled=>!animating&&!resizing&&!rectAnimating&&!revealing;
     internal bool Active=>!disposing&&(Shown||!Settled||pendingFocus);
     internal event Action? TickRequested;
@@ -106,7 +107,7 @@ public sealed partial class GlassPanel : IDisposable
             // === 补回设置窗口的 noPeek（原始 L101）：任务栏缩略图速览时不亮出玻璃窗 ===
             if(settingsWindow){int noPeek=1;Native.DwmSetWindowAttribute(Input,11,ref noPeek,4);}
             dpi=Native.GetDpiForWindow(Input)/96f;
-            bool skipComp = NoComposition || WinBuild < 18362;
+            skipComp = NoComposition || WinBuild < 18362;
             if(skipComp)
             {
                 Log("ctor: step6 SKIP composition (WinBuild<18362 or env)");
