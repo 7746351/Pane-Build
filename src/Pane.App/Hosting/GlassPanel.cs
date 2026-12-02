@@ -71,7 +71,7 @@ public sealed partial class GlassPanel : IDisposable
     int positionX,positionY;
     readonly Stopwatch animation=new();
     bool disposing,focusing,pendingFocus,animating;
-    bool dragging,dragOut,detachingDrag;   // 拖动/拖出状态
+    // dragging 字段在 PanelPosition.cs 里定义（partial class）
     /// <summary>Esc 是否收起窗口（视图没处理时）。二级窗口（文件、翻译、AI 对话）设成 false：Esc 永远不关窗口。</summary>
     public bool EscapeHides {get;set;}=true;
     public GlassPanel(string name, UIElement content, IPanelView view, GlassParameters parameters, bool settingsWindow=false, bool interactive=true, Size? minSize=null)
@@ -82,8 +82,8 @@ public sealed partial class GlassPanel : IDisposable
             // === ctor body ===
             this.view=view;this.parameters=parameters;this.settingsWindow=settingsWindow;
             this.interactive=interactive;proc=WndProc;childProc=ChildWndProc;className="Pane011"+Guid.NewGuid().ToString("N");
-            // === 补回 keyHandler 赋值（原始代码 L67，我们之前改丢了！）===
-            keyHandler=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape&&EscapeHides&&!dragOut){e.Handled=true;Hide();}};
+            // === 补回 keyHandler 赋值（main 分支 L60，我们之前改丢了！）===
+            keyHandler=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape&&EscapeHides){e.Handled=true;Hide();}};
             Log("ctor: step1 view/param assign");
             try{spring=((string)GlassParameters.Resource("PaneEaseSpring")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();}catch{spring=[0.5,0.5,0.5,0.5];}
             try{smooth=((string)GlassParameters.Resource("PaneEaseSmooth")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();}catch{smooth=[0.4,0.4,0.4,0.4];}
