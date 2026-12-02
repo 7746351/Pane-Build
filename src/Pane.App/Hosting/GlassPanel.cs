@@ -142,6 +142,15 @@ public sealed partial class GlassPanel : IDisposable
             island.Content=root;
             // === 补回 island.SystemBackdrop（原始 L90）===
             island.SystemBackdrop=new TransparentBackdrop();
+            // === Win10 skipComp=true 时给 root 纯色背景（没有玻璃就用半透明色模拟）===
+            if(skipComp)
+            {
+                byte a=220; // ~86% 不透明
+                root.Background=new SolidColorBrush(darkTheme
+                    ? Color.FromArgb(a,28,28,32)   // 深色：近黑
+                    : Color.FromArgb(a,245,245,247)); // 浅色：近白
+                Log($"ctor: step10g skipComp background dark={darkTheme}");
+            }
             Log("ctor: step11 event handlers OK");
             Log("ctor: step12 SiteBridge.Show");
             island.SiteBridge.Show();
