@@ -5,20 +5,6 @@ internal static class Program
 {
     [STAThread] static void Main()
     {
-        // === WinUI 3 Bootstrap：Unpackaged + SelfContained 必须手动初始化 ===
-        // 否则 WinRT 框架半吊子，DesktopWindowXamlSource 在 GC 时 FailFast
-        try
-        {
-            var result = Microsoft.WindowsAppSDK.Bootstrap.Initialize();
-            if (result.Status != Microsoft.WindowsAppSDK.BootstrapInitializeStatus.Success)
-            {
-                System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize failed: {result.Status}, continuing...");
-            }
-        }
-        catch (Exception ex)
-        {
-            System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize exception: {ex.Message}, continuing...");
-        }
         var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
         var mode = Pane.Hosting.RuntimeMode.Current;
         if (Environment.GetEnvironmentVariable("PANE_DEMO") == "1" ||
