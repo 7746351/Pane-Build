@@ -206,10 +206,13 @@ public sealed partial class GlassPanel : IDisposable
     public void Show(bool near=false,int px=0,int py=0,bool activate=true,bool passive=false)
     {
         Log($"Show: enter Shown={Shown} near={near} px={px} py={py}");
+        try{
         if(disposing)return;
         passive=passive&&interactive&&!settingsWindow&&!demo;
         if(passive)activate=false;
+        Log("Show: step1 SetPassive");
         SetPassive(passive);
+        Log("Show: step2 GetForegroundWindow");
         // 设计改（2026-10-31）：前台是本面板或另一个随用随收的面板（启动器 → 剪贴板、面板已开再呼出）时，
         // 沿用它记下的原窗口；原来直接记成面板自己，收起后粘贴切不回去，误报「没有权限往这个窗口输入」
         var foreground=Native.GetForegroundWindow();
@@ -218,6 +221,7 @@ public sealed partial class GlassPanel : IDisposable
         Previous=panel==null?foreground:panel.Previous;
         if(!near){Native.GetCursorPos(out var cursor);px=cursor.X;py=cursor.Y;}
         near=near||Placement is PanelPlacement.Pointer or PanelPlacement.Tray;
+        Log("Show: step3 OnShowing");
         view.OnShowing(new PanelShowContext(Previous,new Windows.Foundation.Point(px,py),activate&&!demo));
         // 设计改（2026-11-09，issue 40）：从收起状态打开时不沿用上次的尺寸。原来启动器上次搜过东西、结果区很高，
         // 下次呼出先按那个高度出现，异步搜完首页才用弹簧缩回搜索栏，看着是一块空面板再收回去。
@@ -233,27 +237,36 @@ public sealed partial class GlassPanel : IDisposable
         }
         // 托盘菜单要按最终尺寸算位置，弹出前直接定尺寸，不走改尺寸的弹簧
         if(Placement is PanelPlacement.Tray or PanelPlacement.Exact&&!Shown){var s=view.PreferredSize;Width=targetWidth=Math.Max(minWidth,s.Width);Height=targetHeight=Math.Max(minHeight,s.Height);resizing=false;}
+        Log("Show: step4 PlaceForShow");
         var point=PlaceForShow(px,py,near);int x=point.X,y=point.Y;
         if(!Shown&&!animating){scale=(float)GlassParameters.Token("PaneEnterScale");opacity=0;}
         // 设计改（2026-10-31，issue 3）：设置窗口和二级窗口每次打开都是新建的，页面重，从打开到第一次画上屏幕要一两百毫秒（慢机器更久）；
         // 原来淡入从打开那一刻就开始计时，窗口露面时已经淡完，看着就是「从全透明直接跳到半透明」。
         // 新建的窗口第一次显示时先隐身，等内容和玻璃都画好一帧再现身、开始淡入；常驻面板（启动器等）不多等
+        Log("Show: step5 Layout");
         Layout(x-(int)(48*dpi),y-(int)(48*dpi));Shown=true;
+        Log("Show: step6 Cloak/Reveal/Animate");
         if(!shownOnce&&!revealing){shownOnce=true;Cloak(true);revealing=true;Reveal(++revealVersion);}else if(!revealing)Animate();
+        Log("Show: step7 ShowWindow+SetWindowPos");
         Native.ShowWindow(Visual,4);Native.ShowWindow(Input,4);Native.SetWindowPos(Visual,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);Native.SetWindowPos(Input,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);
         // 两次独立置顶不能保证 owner 与 owned 窗口连续；背景可能插在中间。
         // 显式以输入窗定位视觉窗，并禁止系统联动调整所有者的 Z 序。
+        Log("Show: step8 SetWindowPos owner");
         if(!Native.SetWindowPos(Visual,Input,0,0,0,0,0x213))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
         retryShowActivation=false;
         if(!demo&&activate&&interactive)
         {
+            Log("Show: step9 Activate");
             bool active=Activate();
             // 显示和首帧之间仍可能在切换前台。仅在呼出时的窗口仍是前台时补试一次。
             retryShowActivation=!active&&!settingsWindow&&Shown;
             showForeground=foreground;
             pendingFocus=Shown;
         }
+        Log("Show: step10 MouseButtonsDown");
         outsideButtons=MouseButtonsDown();
+        Log("Show: === DONE ===");
+        }catch(Exception ex){Log($"[EX] Show: {ex}");}
     }
     // 设计改（2026-10-30）：从鼠标钩子触发的面板（超级面板长按侧键）不是前台进程发起的，系统会拒绝 SetForegroundWindow，
     // 面板拿不到焦点：点外面不收起、Esc 和数字键也不响应。被拒绝时临时挂到前台窗口线程的输入上再激活一次（常用做法）
