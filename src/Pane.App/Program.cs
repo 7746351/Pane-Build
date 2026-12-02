@@ -1,6 +1,5 @@
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.WindowsAppSDK;
 
 internal static class Program
 {
@@ -10,15 +9,15 @@ internal static class Program
         // 否则 WinRT 框架半吊子，DesktopWindowXamlSource 在 GC 时 FailFast
         try
         {
-            var result = Bootstrap.Initialize();
-            if (result.Status != BootstrapInitializeStatus.Success)
+            var result = Microsoft.WindowsAppSDK.Bootstrap.Initialize();
+            if (result.Status != Microsoft.WindowsAppSDK.BootstrapInitializeStatus.Success)
             {
-                System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize failed: {result.Status}, but continuing...");
+                System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize failed: {result.Status}, continuing...");
             }
         }
         catch (Exception ex)
         {
-            System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize exception: {ex.Message}, but continuing...");
+            System.Diagnostics.Debug.WriteLine($"Bootstrap.Initialize exception: {ex.Message}, continuing...");
         }
         var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
         var mode = Pane.Hosting.RuntimeMode.Current;
@@ -71,20 +70,4 @@ internal static class Program
             _ = new Pane.App();
         });
     }
-}
-// 复制 008 的透明内容岛背景。
-internal sealed partial class TransparentBackdrop : SystemBackdrop
-{
-    Windows.UI.Composition.Compositor? compositor;
-    protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root)
-    {
-        base.OnTargetConnected(target,root);
-        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().EnsureSystemDispatcherQueue();
-        compositor=new();target.SystemBackdrop=compositor.CreateColorBrush(Microsoft.UI.Colors.Transparent);
-    }
-    // 窗口激活、系统主题变化时 WinUI 会调这个；基类实现在我们的 DesktopWindowXamlSource 上抛 E_INVALIDARG，
-    // 正式版里设置窗口获得 / 失去焦点就会崩（2026-10-29 崩溃记录）。透明背景不随这些配置变化，什么都不做。
-    protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root){}
-    protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
-    {target.SystemBackdrop=null;compositor?.Dispose();base.OnTargetDisconnected(target);}
 }
