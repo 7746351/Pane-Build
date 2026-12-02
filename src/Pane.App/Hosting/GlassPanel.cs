@@ -140,8 +140,17 @@ public sealed partial class GlassPanel : IDisposable
             root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);Log("ctor: step10f AddHandler OK");
             root.PointerPressed+=DragPressed;root.PointerMoved+=DragMoved;root.PointerReleased+=DragReleased;root.PointerCaptureLost+=DragCaptureLost;
             island.Content=root;
-            // === 补回 island.SystemBackdrop（原始 L90）===
-            island.SystemBackdrop=new TransparentBackdrop();
+            // === island.SystemBackdrop：Win10 上 SystemBackdrop 机制不存在，设了直接 FailFast ===
+            // SystemBackdrop 是 Win11 22000+ 的 API，DesktopWindowXamlSource 在 Win10 不支持
+            if(!skipComp)
+            {
+                island.SystemBackdrop=new TransparentBackdrop();
+                Log("ctor: step10h island.SystemBackdrop set");
+            }
+            else
+            {
+                Log("ctor: step10h island.SystemBackdrop SKIP (Win10 no support)");
+            }
             // === Win10 skipComp=true 时给 root 纯色背景（没有玻璃就用半透明色模拟）===
             if(skipComp)
             {
@@ -665,7 +674,7 @@ public sealed partial class GlassPanel : IDisposable
     [DllImport("user32.dll")] static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")] static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint window,uint flags);
-    public void Dispose(){if(disposing)return;disposing=true;transient.Remove(this);(view as IDisposable)?.Dispose();Native.RemoveWindowSubclass(childWindow,childProc,1);parameters.Changed-=ParametersChanged;view.SizeRequested-=ViewSize;view.CloseRequested-=ViewClose;Native.ShowWindow(Input,0);Native.ShowWindow(Visual,0);root.RemoveHandler(UIElement.KeyDownEvent,keyHandler);root.PointerPressed-=DragPressed;root.PointerMoved-=DragMoved;root.PointerReleased-=DragReleased;root.PointerCaptureLost-=DragCaptureLost;root.Children.Clear();island.Content=null;island.SystemBackdrop=null;island.Dispose();if(target!=null)try{target.Root=null;target.Dispose();}catch{}if(scene!=null)try{scene.Dispose();}catch{}if(compositor!=null)try{compositor.Dispose();}catch{}Native.DestroyWindow(Input);Native.DestroyWindow(Visual);Native.UnregisterClassW(className,Native.GetModuleHandleW(null));}
+    public void Dispose(){if(disposing)return;disposing=true;transient.Remove(this);(view as IDisposable)?.Dispose();Native.RemoveWindowSubclass(childWindow,childProc,1);parameters.Changed-=ParametersChanged;view.SizeRequested-=ViewSize;view.CloseRequested-=ViewClose;Native.ShowWindow(Input,0);Native.ShowWindow(Visual,0);root.RemoveHandler(UIElement.KeyDownEvent,keyHandler);root.PointerPressed-=DragPressed;root.PointerMoved-=DragMoved;root.PointerReleased-=DragReleased;root.PointerCaptureLost-=DragCaptureLost;root.Children.Clear();island.Content=null;if(!skipComp)island.SystemBackdrop=null;island.Dispose();if(target!=null)try{target.Root=null;target.Dispose();}catch{}if(scene!=null)try{scene.Dispose();}catch{}if(compositor!=null)try{compositor.Dispose();}catch{}Native.DestroyWindow(Input);Native.DestroyWindow(Visual);Native.UnregisterClassW(className,Native.GetModuleHandleW(null));}
     [StructLayout(LayoutKind.Sequential)] internal struct Point{internal int X,Y;}
     [StructLayout(LayoutKind.Sequential)] internal struct MonitorInfo{internal int Size;internal Native.Rect Monitor,Work;internal uint Flags;}
     [DllImport("user32.dll")] internal static extern nint MonitorFromPoint(Point point,uint flags);
