@@ -155,9 +155,10 @@ public sealed partial class GlassPanel : IDisposable
             if(skipComp)
             {
                 byte a=220; // ~86% 不透明
+                // 重要：必须用 Microsoft.UI.Color，不是 Windows.UI.Color（WinUI 3 SolidColorBrush 要前者）
                 root.Background=new SolidColorBrush(darkTheme
-                    ? Windows.UI.Color.FromArgb(a,28,28,32)
-                    : Windows.UI.Color.FromArgb(a,245,245,247));
+                    ? Microsoft.UI.Color.FromArgb(a,28,28,32)
+                    : Microsoft.UI.Color.FromArgb(a,245,245,247));
                 Log($"ctor: step10g skipComp background dark={darkTheme}");
             }
             Log("ctor: step11 event handlers OK");
