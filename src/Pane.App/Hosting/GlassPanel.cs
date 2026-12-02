@@ -8,6 +8,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
+using Microsoft.UI.Xaml.Media.SystemBackdrops;
 using Windows.Graphics;
 using Windows.UI.ViewManagement;
 using System.IO;
@@ -139,8 +140,8 @@ public sealed partial class GlassPanel : IDisposable
             root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);Log("ctor: step10f AddHandler OK");
             root.PointerPressed+=DragPressed;root.PointerMoved+=DragMoved;root.PointerReleased+=DragReleased;root.PointerCaptureLost+=DragCaptureLost;
             island.Content=root;
-            // === 补回 island.SystemBackdrop（原始 L103）===
-            island.SystemBackdrop=new Microsoft.UI.Xaml.Media.SystemBackdrops.TransparentBackdrop();
+            // === 补回 island.SystemBackdrop（原始 L90）===
+            island.SystemBackdrop=new TransparentBackdrop();
             Log("ctor: step11 event handlers OK");
             Log("ctor: step12 SiteBridge.Show");
             island.SiteBridge.Show();
@@ -648,5 +649,22 @@ public sealed partial class GlassPanel : IDisposable
     [DllImport("user32.dll")] internal static extern nint MonitorFromPoint(Point point,uint flags);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern bool GetMonitorInfoW(nint monitor,ref MonitorInfo info);
     [DllImport("shcore.dll")] internal static extern int GetDpiForMonitor(nint monitor,int type,out uint x,out uint y);
+}
+
+// 复制 LBEILC/Pane Program.cs 的透明内容岛背景。
+// WinUI 内置 SystemBackdrop 在 DesktopWindowXamlSource 上会抛 E_INVALIDARG，
+// 自己写一个只用透明 ColorBrush 的实现，OnDefault... 里什么都不做。
+internal sealed partial class TransparentBackdrop : SystemBackdrop
+{
+    Windows.UI.Composition.Compositor? compositor;
+    protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root)
+    {
+        base.OnTargetConnected(target,root);
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().EnsureSystemDispatcherQueue();
+        compositor=new();target.SystemBackdrop=compositor.CreateColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+    protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root){}
+    protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
+    {target.SystemBackdrop=null;compositor?.Dispose();base.OnTargetDisconnected(target);}
 }
 
