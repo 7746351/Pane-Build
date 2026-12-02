@@ -544,9 +544,12 @@ public sealed partial class GlassPanel : IDisposable
         double cw=resizing?targetWidth:Width,ch=resizing?targetHeight:Height;
         double align=Placement==PanelPlacement.Center?.5:0,offX=align*(Width-cw),offY=align*(Height-ch);   // 内容左上角相对玻璃左上角
         root.Width=cw;root.Height=ch;
-        var content=ElementCompositionPreview.GetElementVisual(root);content.CenterPoint=new Vector3((float)(Width/2-offX),(float)(Height/2-offY),0);content.Scale=Vector3.One;if(!animating)content.Opacity=opacity;
-        if(content.Clip is not Microsoft.UI.Composition.InsetClip clip){clip=content.Compositor.CreateInsetClip();content.Clip=clip;}
-        clip.LeftInset=(float)Math.Max(0,-offX);clip.TopInset=(float)Math.Max(0,-offY);clip.RightInset=(float)Math.Max(0,offX+cw-Width);clip.BottomInset=(float)Math.Max(0,offY+ch-Height);
+        if(!skipComp)
+        {
+            var content=ElementCompositionPreview.GetElementVisual(root);content.CenterPoint=new Vector3((float)(Width/2-offX),(float)(Height/2-offY),0);content.Scale=Vector3.One;if(!animating)content.Opacity=opacity;
+            if(content.Clip is not Microsoft.UI.Composition.InsetClip clip){clip=content.Compositor.CreateInsetClip();content.Clip=clip;}
+            clip.LeftInset=(float)Math.Max(0,-offX);clip.TopInset=(float)Math.Max(0,-offY);clip.RightInset=(float)Math.Max(0,offX+cw-Width);clip.BottomInset=(float)Math.Max(0,offY+ch-Height);
+        }
         int w=(int)Math.Ceiling(cw*dpi),h=(int)Math.Ceiling(ch*dpi);
         double ex=x+(48+offX)*dpi,ey=y+(48+offY)*dpi;
         int ix=(int)Math.Round(ex),iy=(int)Math.Round(ey);
@@ -610,7 +613,7 @@ public sealed partial class GlassPanel : IDisposable
                 int x0=move?pos.X:inputX,y0=move?pos.Y:inputY,w0=size?pos.Cx:inputW,h0=size?pos.Cy:inputH;
                 deferredRect=new Native.Rect{Left=x0,Top=y0,Right=x0+w0,Bottom=y0+h0};deferFrames=2;
                 pos.Flags|=3;Marshal.StructureToPtr(pos,l,false);
-                ElementCompositionPreview.GetElementVisual(root).Opacity=0;TickRequested?.Invoke();
+                if(!skipComp)ElementCompositionPreview.GetElementVisual(root).Opacity=0;TickRequested?.Invoke();
             }
         }
         if(h==Input && m==0x21 && Passive)return 3;   // 不激活方式：点面板不激活（MA_NOACTIVATE）
@@ -638,7 +641,7 @@ public sealed partial class GlassPanel : IDisposable
     {
         // 最大化：铺满所在显示器的工作区（不让系统按边框外扩到屏幕外）
         if(IsZoomed(Input)){var info=new MonitorInfo{Size=Marshal.SizeOf<MonitorInfo>()};if(GetMonitorInfoW(MonitorFromWindow(Input,2),ref info))r=info.Work;}
-        if(r.Left==inputX&&r.Top==inputY&&r.Right-r.Left==inputW&&r.Bottom-r.Top==inputH){if(!animating&&!rectAnimating&&deferFrames==0)ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;return;}
+        if(r.Left==inputX&&r.Top==inputY&&r.Right-r.Left==inputW&&r.Bottom-r.Top==inputH){if(!animating&&!rectAnimating&&deferFrames==0){if(!skipComp)ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}return;}
         // 设计改（2026-10-30，用户提：设置窗口最大化没有动效）：最大化、还原、贴左右半边（系统、手势、Win+方向键都走这里）。
         // 照「出现 / 消失」的分工：内容窗一步放到新位置、只排一次版，内容淡入；玻璃在合成层上从旧位置和大小平滑长到新的
         // （逐帧改真实窗口试过：和系统抢位置会来回跳，每帧重排设置页内容也跟不上，慢玻璃 300 多毫秒）。动效速度为 0 时一步到位
@@ -646,6 +649,7 @@ public sealed partial class GlassPanel : IDisposable
         Width=Math.Max(minWidth,(r.Right-r.Left)/dpi);Height=Math.Max(minHeight,(r.Bottom-r.Top)/dpi);
         rectAnimating=false;Layout(r.Left-(int)(48*dpi),r.Top-(int)(48*dpi));
         if(parameters.Current.MotionSpeed<=0.01||inputW<=0||from.Right<=from.Left)return;
+        if(skipComp)return;   // Win10 无 composition，不做 rect 动画
         rectFrom=from;rectTo=r;rectAnimating=true;rectClock.Restart();
         var content=ElementCompositionPreview.GetElementVisual(root);var c=content.Compositor;
         // 前 30% 保持透明：内容按新尺寸重排要几十到一百毫秒，别让旧尺寸的内容在新位置上半透明地露出来
