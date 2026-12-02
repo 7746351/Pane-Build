@@ -427,6 +427,7 @@ public sealed partial class GlassPanel : IDisposable
     void Animate(){startScale=scale;startOpacity=opacity;animation.Restart();animating=true;StartAnimations();TickRequested?.Invoke();}
     void StartAnimations()
     {
+        Log($"  StartAnimations enter skipComp={skipComp} scene={scene!=null} comp={compositor!=null} rootLoaded={root.IsLoaded}");
         double speed=parameters.Current.MotionSpeed;double[] curve=Showing?spring:smooth;
         float toScale=(float)(Showing?1:GlassParameters.Token("PaneEnterScale")),toOpacity=Showing?1:0;
         // 设计改（2026-11-13，用户群反馈「剪贴板打开比同类慢」）：出现的缩放 360 → 220 ms、淡入 220 → 120 ms，收起不变；
@@ -444,15 +445,24 @@ public sealed partial class GlassPanel : IDisposable
             }
         }
         {
-            var content=ElementCompositionPreview.GetElementVisual(root);var c=content.Compositor;
-            var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,startOpacity);fade.InsertKeyFrame(1,toOpacity,c.CreateCubicBezierEasingFunction(P(smooth,0),P(smooth,2)));fade.Duration=fadeTime;
-            content.StartAnimation("Opacity",fade);
+            try {
+                var content=ElementCompositionPreview.GetElementVisual(root);
+                if(content!=null) {
+                    var c=content.Compositor;
+                    var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,startOpacity);fade.InsertKeyFrame(1,toOpacity,c.CreateCubicBezierEasingFunction(P(smooth,0),P(smooth,2)));fade.Duration=fadeTime;
+                    content.StartAnimation("Opacity",fade);
+                } else {
+                    Log($"  StartAnimations: SKIP ElementCompositionPreview (GetElementVisual returned null)");
+                }
+            } catch(Exception ex) {
+                Log($"  StartAnimations: SKIP ElementCompositionPreview ({ex.GetType().Name}: {ex.Message})");
+            }
         }
     }
     void StopAnimations()
     {
         scene?.Root.StopAnimation("Scale");scene?.Root.StopAnimation("Opacity");
-        var content=ElementCompositionPreview.GetElementVisual(root);content.StopAnimation("Opacity");
+        try { var content=ElementCompositionPreview.GetElementVisual(root); content?.StopAnimation("Opacity"); } catch {}
     }
     internal void Tick()
     {
@@ -471,7 +481,7 @@ public sealed partial class GlassPanel : IDisposable
             }
         }
         if(resizing)StepResize();
-        if(deferFrames>0&&--deferFrames==0){if(Shown&&!IsIconic(Input))FollowTo(deferredRect);else ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}
+        if(deferFrames>0&&--deferFrames==0){if(Shown&&!IsIconic(Input))FollowTo(deferredRect);else try{ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}catch{}}
         if(rectAnimating)StepRect();
         if(Shown&&!animating)CheckOutsideClick();
         if(Shown&&!animating&&Passive)CheckPassiveForeground();
