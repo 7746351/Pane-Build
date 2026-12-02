@@ -429,6 +429,9 @@ public sealed partial class GlassPanel : IDisposable
     void StartAnimations()
     {
         Log($"  StartAnimations enter skipComp={skipComp} scene={scene!=null} comp={compositor!=null} rootLoaded={root.IsLoaded}");
+        // Win10 skipComp=true：彻底绕开所有 composition 路径
+        // ElementCompositionPreview.GetElementVisual 在 Win10 native 层直接 FailFast，try/catch 拦不住
+        if(skipComp){Log($"  StartAnimations: SKIP ALL (skipComp=true Win10)");opacity=1;scale=1;animating=false;TickRequested?.Invoke();return;}
         double speed=parameters.Current.MotionSpeed;double[] curve=Showing?spring:smooth;
         float toScale=(float)(Showing?1:GlassParameters.Token("PaneEnterScale")),toOpacity=Showing?1:0;
         // 设计改（2026-11-13，用户群反馈「剪贴板打开比同类慢」）：出现的缩放 360 → 220 ms、淡入 220 → 120 ms，收起不变；
@@ -463,7 +466,7 @@ public sealed partial class GlassPanel : IDisposable
     void StopAnimations()
     {
         scene?.Root.StopAnimation("Scale");scene?.Root.StopAnimation("Opacity");
-        try { var content=ElementCompositionPreview.GetElementVisual(root); content?.StopAnimation("Opacity"); } catch {}
+        if(!skipComp) try { var content=ElementCompositionPreview.GetElementVisual(root); content?.StopAnimation("Opacity"); } catch {}
     }
     internal void Tick()
     {
@@ -482,7 +485,7 @@ public sealed partial class GlassPanel : IDisposable
             }
         }
         if(resizing)StepResize();
-        if(deferFrames>0&&--deferFrames==0){if(Shown&&!IsIconic(Input))FollowTo(deferredRect);else try{ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}catch{}}
+        if(deferFrames>0&&--deferFrames==0){if(Shown&&!IsIconic(Input))FollowTo(deferredRect);else if(!skipComp)try{ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}catch{}}
         if(rectAnimating)StepRect();
         if(Shown&&!animating)CheckOutsideClick();
         if(Shown&&!animating&&Passive)CheckPassiveForeground();
