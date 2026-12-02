@@ -563,7 +563,7 @@ public sealed partial class GlassPanel : IDisposable
         }
         else
         {
-            content.Offset=new Vector3((float)((ex-ix)/dpi),(float)((ey-iy)/dpi),0);
+            if(!skipComp)ElementCompositionPreview.GetElementVisual(root).Offset=new Vector3((float)((ex-ix)/dpi),(float)((ey-iy)/dpi),0);
             MoveWindowsTogether(x,y,ix,iy,w,h);
             var region=Native.CreateRoundRectRgn(0,0,w+1,h+1,(int)(2*parameters.Current.PanelRadius*dpi),(int)(2*parameters.Current.PanelRadius*dpi));if(Native.SetWindowRgn(Input,region,false)==0)Native.DeleteObject(region);
         }
