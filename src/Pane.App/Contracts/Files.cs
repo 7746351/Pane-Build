@@ -25,7 +25,11 @@ public sealed record FileQuery(string Text, FileCategory Category, FileSort Sort
 /// 按相关度排时标的是定档的那一处（比如词首命中时不一定是第一处）。
 /// </summary>
 public sealed record FileHit(string Path, string Name, FileCategory Category, long? Size, DateTimeOffset? Modified,
-    IReadOnlyList<TextSpan>? Highlights = null);
+    IReadOnlyList<TextSpan>? Highlights = null)
+{
+    /// <summary>最近一次打开的时间（PANE-30，任务 178）：只有 <see cref="IFileSearch.RecentAsync"/> 给的结果有，界面时间列显示它；搜索结果为 null。</summary>
+    public DateTimeOffset? Opened { get; init; }
+}
 
 /// <summary>
 /// 一页结果。Total：当前分类下的总数（不只是这一页）。
@@ -60,6 +64,17 @@ public interface IFileSearch
 
     /// <summary>打开所在文件夹并选中它。</summary>
     Task RevealAsync(string path, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 最近打开过的文件和文件夹（PANE-30，issue 96，2026-12-02 设计定，任务 178）：文件窗口未输入时列出，启动器首页「最近文件」和它同一个来源。
+    /// 来源是 Windows 的最近使用记录（当前用户 Recent 文件夹里的快捷方式，同资源管理器「最近使用的文件」），不需要 Everything。
+    /// 按最近打开的时间从新到旧（<see cref="FileHit.Opened"/>），同一路径只出一次；目标已不存在的跳过；网络路径、可移动磁盘上的不探测是否存在，照常列出。
+    /// <paramref name="category"/> 不是 All 时只给这一类；<see cref="FilePage.Total"/> 是这一类一共几个（最多 <paramref name="max"/>），
+    /// <see cref="FilePage.Counts"/> 给每一类的个数（同搜索）。Windows 关闭了「显示最近打开的项目」时返回空页。
+    /// 要快：解析结果按快捷方式的修改时间缓存，整次调用最多约 300 ms，超时返回已读到的部分；取消即放弃。默认实现返回空页（工程实现前的过渡）。
+    /// </summary>
+    Task<FilePage> RecentAsync(FileCategory category, int max, CancellationToken cancellationToken)
+        => Task.FromResult(new FilePage([], 0, null));
 }
 
 /// <summary>Everything 没运行或版本不支持；Message 是给用户看的一句话。</summary>

@@ -6,6 +6,7 @@ namespace Pane.Services.Clipboard;
 internal enum ClipboardWriteMode { UserCopy, HistoryPaste, Screenshot }
 
 public sealed class ClipboardTargetClosedException():InvalidOperationException("目标窗口已关闭"); // 不翻译：类型化异常
+// 界面提示：App.FailureReason 把它单独映射到 Clipboard_CopiedManualPaste（Issue #95）；普通 UnauthorizedAccessException 沿用原提示。
 public sealed class ClipboardPermissionException():UnauthorizedAccessException("系统拒绝向更高完整性级别的窗口输入"); // 不翻译：类型化异常
 public sealed class ClipboardFocusException():InvalidOperationException("没能切回原来的窗口，内容已经复制好了，按 Ctrl+V 就能贴"); // 不翻译：类型化异常
 
@@ -72,6 +73,8 @@ internal sealed class PasteTransfer(IPastePlatform platform,Action<string>? log=
             token.ThrowIfCancellationRequested();if(!platform.Exists(target))throw new ClipboardTargetClosedException();
             step="write";write();
             step="focus";if(!Focus(target,token))throw Failure(target);
+            // 已写入并尝试把焦点还给目标。已知输入受限时，让用户直接手动粘贴，也不发送修饰键抬起事件。
+            step="permission";if(platform.Higher(target)==true)throw new ClipboardPermissionException();
             step="modifiers";PrepareModifiers(token);
             token.ThrowIfCancellationRequested();step="confirm";
             if(!platform.Exists(target))throw new ClipboardTargetClosedException();

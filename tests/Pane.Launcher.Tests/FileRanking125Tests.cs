@@ -86,7 +86,7 @@ static partial class Program
         memory.RecordFile(" AIPro ",picked.Path);
         await First("aipro",picked.Path);
         await First("aip",picked.Path);
-        Check((await search.SearchAsync("aipro",default)).Items.First(i=>i.Group==LauncherGroups.Best).Id=="file:"+picked.Path,"121 最佳");
+        Check((await search.SearchAsync("aipro",default)).Preferred=="file:"+picked.Path,"121 最佳");
         store.Update(s=>s with{Launcher=s.Launcher with{LearnSelections=false}});
         memory.RecordFile("other",picked.Path);
         Check(memory.Count==1,"关闭时不记");

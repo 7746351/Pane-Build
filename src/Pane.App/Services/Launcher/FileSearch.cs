@@ -54,8 +54,11 @@ internal sealed class EverythingIpc:IEverythingIpc
         return await work.WaitAsync(token).ConfigureAwait(false);
     }
 }
-internal sealed class FileSearch(IEverythingIpc ipc,ILauncherExecutor executor,Func<string,CancellationToken,Task>? openFile=null, Func<SearchMemory?>? memory=null):IFileSearch
+internal sealed class FileSearch(IEverythingIpc ipc,ILauncherExecutor executor,Func<string,CancellationToken,Task>? openFile=null, Func<SearchMemory?>? memory=null, RecentFiles? recentFiles=null):IFileSearch
 {
+    readonly RecentFiles recent = recentFiles ?? new();
+    public Task<FilePage> RecentAsync(FileCategory category, int max, CancellationToken cancellationToken)
+        => recent.ReadAsync(category, max, cancellationToken);
     internal static readonly IReadOnlyDictionary<FileCategory,string> Extensions=new Dictionary<FileCategory,string>{
         [FileCategory.Document]="doc docx odt rtf wps pages",
         [FileCategory.Spreadsheet]="xls xlsx xlsm csv ods et numbers",

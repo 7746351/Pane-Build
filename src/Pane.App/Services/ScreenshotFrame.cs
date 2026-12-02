@@ -77,10 +77,11 @@ internal sealed class ScreenshotFrame : IScreenshotFrame
     {
         var node=windows.Find(w=>w.Bounds.Contains(x,y));
         if (node==null) return [];
+        var root=node.Handle;
         List<ScreenshotElement> result=[];
         while (node!=null)
         {
-            result.Add(new(node.Bounds,ScreenshotElementKind.Window,null));
+            result.Add(new(node.Bounds,ScreenshotElementKind.Window,null,root));
             node=node.Children.Find(w=>w.Bounds.Contains(x,y));
         }
         result.Reverse();

@@ -134,6 +134,7 @@ public sealed partial class App
         var q=Environment.GetEnvironmentVariable("PANE_DESIGN_QUERY");
         switch(Environment.GetEnvironmentVariable("PANE_DESIGN_OPEN")){
             case "files":ShowFiles(q??"报价",null);break; // 不翻译：演示数据
+            case "files-recent":ShowFiles("",null);break;   /* PANE-30：未输入时的最近文件 */
             case "clipboard":Command("show-clipboard");break;
             case "settings":Command("show-settings");break;   /* 配合 PANE_DESIGN_SETTINGS 选分区 */
             case "dialog":ShowDialogBarDemo();break;

@@ -40,7 +40,7 @@ static partial class Program
         await search.Indexing;
         Task<LauncherResult> Find(string query) => search.SearchAsync(query, default);
         async Task Pick(string query, string id) => await search.ExecuteAsync((await Find(query)).Items.Single(i => i.Id == id), default);
-        static string? Best(LauncherResult result) => result.Items.SingleOrDefault(i => i.Group == LauncherGroups.Best)?.Id;
+        static string? Preferred(LauncherResult result) => result.Preferred;
 
         var original = (await Find(" DY ")).Items.Single(i => i.Title == "抖音");
         await Find("steam");
@@ -50,12 +50,12 @@ static partial class Program
         LauncherResult? partial = null;
         var result = await search.SearchAsync("dy", r => { partial = r; files.Gate.SetResult(); }, default);
         files.Gate = null;
-        Check(partial?.Items[0].Id == original.Id && partial.Items[0].Group == LauncherGroups.Best, "本地首批最佳");
+        Check(partial?.Items[0].Id == original.Id && partial.Items[0].Group == LauncherGroups.Applications && partial.Preferred == original.Id, "本地首批最佳");
         var promoted = result.Items[0];
         Check((promoted.Id == original.Id && promoted.Title == original.Title &&
             promoted.Subtitle == original.Subtitle && promoted.Kind == original.Kind && promoted.Icon == original.Icon &&
             promoted.Highlights!.SequenceEqual(original.Highlights!)), "最佳保留字段");
-        Check(Best(result) == original.Id && result.Items.Count(i => i.Id == original.Id) == 1 &&
+        Check(Preferred(result) == original.Id && result.Items.Count(i => i.Id == original.Id) == 1 &&
             result.Items.Any(i => i.Title == "dymail" && i.Group == LauncherGroups.Applications), "抖音提升且去重");
         await search.ExecuteAsync(partial!.Items[0] with { Icon = new("app") }, default);
         string memoryPath = Path.Combine(root, "search-memory.json");
@@ -82,38 +82,46 @@ static partial class Program
         Check(await Written(), "最终结果替换后执行重建的首批行，运行中三次选择均写盘");
         await Pick("dy", "app:dymail");
         result = await Find("dy");
-        Check(Best(result) == original.Id && result.Items.First(i => i.Group == LauncherGroups.Applications).Title == "dymail", "三比一及同组前移");
+        Check(Preferred(result) == original.Id && result.Items.Where(i => i.Group == LauncherGroups.Applications).Take(2).Select(i => i.Title).SequenceEqual(["抖音", "dymail"]), "三比一及同组前移");
         await Pick("dy","app:dymail"); await Pick("dy","app:dymail");
-        Check(Best(await Find("dy")) == "app:dymail", "平票按最近一次");
+        Check(Preferred(await Find("dy")) == "app:dymail", "平票按最近一次");
         await Pick("dy","app:dymail");
-        Check(Best(await Find("dy")) == "app:dymail", "四比三");
+        Check(Preferred(await Find("dy")) == "app:dymail", "四比三");
         await Pick("steam","app:Steam");
-        Check(Best(await Find("st")) == "app:Steam" && Best(await Find("s")) == null, "前缀限两个字");
+        Check(Preferred(await Find("st")) == "app:Steam" && Preferred(await Find("s")) == null, "前缀限两个字");
         await Pick("st","app:Steam");
         await search.RunAsync((await Find("st")).Items[0], LauncherItemAction.HideFromSearch, default);
         Check(!(await Find("st")).Items.Any(i => i.Id == "app:Steam"), "隐藏立即生效");
         search.Unhide("app:Steam");
-        Check(Best(await Find("st")) == null && Best(await Find("steam")) == null, "隐藏删除各输入记录");
+        Check(Preferred(await Find("st")) == null && Preferred(await Find("steam")) == null, "隐藏删除各输入记录");
         await Pick("steam","app:Steam");
         await search.RunAsync((await Find("steam")).Items[0], LauncherItemAction.RemoveFromRecent, default);
-        Check(Best(await Find("steam")) == null, "移除最近使用");
+        Check(Preferred(await Find("steam")) == null, "移除最近使用");
         files.Include = true;
         await Pick("名字","file:" + path);
-        Check(Best(await Find("名字")) == "file:" + path, "文件候选");
+        Check(Preferred(await Find("名字")) == "file:" + path, "文件候选");
         files.Include = false;
-        Check(Best(await Find("名字")) == "file:" + path, "补出仍存在的文件");
+        files.Gate = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        partial = null;
+        result = await search.SearchAsync("名字", r => { partial = r; files.Gate.SetResult(); }, default);
+        files.Gate = null;
+        Check(partial?.Preferred == "file:" + path && partial.Preferred == result.Preferred &&
+            result.Items.First(i => i.Group == LauncherGroups.Files).Id == result.Preferred, "首批和最终都补出文件首选项");
+        store.Update(s => s with { Launcher = s.Launcher with { Sections = new() { ["files"] = LauncherSectionMode.Hidden } } });
+        Check((await Find("名字")).Preferred == null, "不补出隐藏板块的文件");
+        store.Update(s => s with { Launcher = s.Launcher with { Sections = [] } });
         File.Delete(path);
         files.Include = true;
-        Check(Best(await Find("名字")) == null, "过时的文件候选不能提升");
+        Check(Preferred(await Find("名字")) == null, "过时的文件候选不能提升");
         files.Include = false;
         void Enabled(bool value) => store.Update(s => s with { Launcher = s.Launcher with { LearnSelections = value } });
         Enabled(false);
-        Check(Best(await Find("dy")) == null, "关闭后不提升");
+        Check(Preferred(await Find("dy")) == null, "关闭后不提升");
         await Pick("steam","app:Steam");
         Enabled(true);
-        Check(Best(await Find("steam")) == null, "关闭时未记录");
+        Check(Preferred(await Find("steam")) == null, "关闭时未记录");
         search.SearchMemory.Clear();
-        Check(search.SearchMemory.Count == 0 && Best(await Find("dy")) == null, "清除立即生效");
+        Check(search.SearchMemory.Count == 0 && Preferred(await Find("dy")) == null, "清除立即生效");
         foreach (var q in names.Skip(4).Take(4)) await Pick(q,"app:" + q);
         await search.ExecuteAsync((await Find(">")).Items[0], default);
         await search.ExecuteAsync((await Find("1+2")).Items[0], default);
@@ -123,7 +131,7 @@ static partial class Program
         search.Dispose();
         using var restarted = Open();
         await restarted.Indexing;
-        Check(Best(await restarted.SearchAsync("dy", default)) == original.Id, "重启恢复");
+        Check(Preferred(await restarted.SearchAsync("dy", default)) == original.Id, "重启恢复");
         StorageLimits121(root);
         Console.WriteLine($"PASS 121 assertions={checks}");
         await SearchTiming121(restarted, files, Enabled);

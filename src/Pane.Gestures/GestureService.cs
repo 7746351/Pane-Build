@@ -63,7 +63,7 @@ public sealed class GestureService : IGestureService
             &&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PANE_DATA_DIR"))
             &&!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("PANE_INSTANCE"));
         observe=observeOnly&&!isolatedTest;
-        system=new WindowsSystem(()=>SetPaused(!paused),()=>!stop&&recognitionEnabled,()=>ScreenshotRequested?.Invoke());executor=new(system);
+        system=new WindowsSystem(()=>SetPaused(!paused),()=>!stop&&recognitionEnabled,()=>ScreenshotRequested?.Invoke(),logRoot);executor=new(system);
         serviceThread=new Thread(Loop){IsBackground=true,Name="Pane 手势服务"};
         commandThread=new Thread(CommandLoop){IsBackground=true,Name="Pane 手势命令"};
     }
@@ -94,7 +94,7 @@ public sealed class GestureService : IGestureService
                 int completion=0;long deadline=Environment.TickCount64+1500;
                 var timeout=new Timer(_=>{if(Interlocked.CompareExchange(ref completion,2,0)==0&&!stop)Outcome(new(GestureOutcomeKind.Failed,request.Binding.Name,"系统操作等待超时；已提交给系统的操作可能仍在结束"));},null,1500,Timeout.Infinite);
                 var thread=new Thread(()=>{try{
-                    using var slowExecutor=new CommandExecutor(new WindowsSystem(()=>SetPaused(!paused),()=>!stop&&recognitionEnabled&&Environment.TickCount64<deadline,()=>ScreenshotRequested?.Invoke()));
+                    using var slowExecutor=new CommandExecutor(new WindowsSystem(()=>SetPaused(!paused),()=>!stop&&recognitionEnabled&&Environment.TickCount64<deadline,()=>ScreenshotRequested?.Invoke(),logRoot));
                     ExecuteRequest(request,result=>{if(Interlocked.CompareExchange(ref completion,1,0)==0)Outcome(result);},slowExecutor);
                 }finally{timeout.Dispose();slowSlots.Release();}}){IsBackground=true,Name="Pane 外部命令"};thread.SetApartmentState(ApartmentState.STA);thread.Start();
             }

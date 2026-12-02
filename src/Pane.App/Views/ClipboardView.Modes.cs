@@ -10,6 +10,7 @@ using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Pane.Contracts;
+using Pane.Settings;
 using Pane.Views.Clipboard;
 using Windows.System;
 
@@ -109,7 +110,7 @@ public sealed partial class ClipboardView
         if (e.Kind == ClipKind.Files)
         {
             list.Add(Op("paste", Strings.Clipboard_PasteFiles, "paste", "Enter"));
-            list.Add(Op("paste-path", Strings.Clipboard_PastePath, "text", "Shift+Enter"));
+            list.Add(Op("paste-path", Strings.Clipboard_PastePath, "text", KeyText(ClipKeyActions.PlainPaste)));
             list.Add(Op("paste-name", Strings.Clipboard_PasteFileName, "file-name"));
             if (FileActionsAvailable())
             {
@@ -126,22 +127,23 @@ public sealed partial class ClipboardView
             list.Add(Op("paste", Strings.Common_Paste, "paste", "Enter"));
             list.Add(Op("paste-file", Strings.Clipboard_PasteAsFile, "file-image"));
             if (FileActionsAvailable()) list.Add(Op("save-as", Strings.Common_SaveAs, "save"));
+            if (ModuleGate.On(ModuleIds.Screenshot)) list.Add(Op("pin-screen", Strings.Clipboard_PinToScreen, "monitor", KeyText(ClipKeyActions.PinToScreen)));   // 贴到屏幕（PANE-24，随截图能力）
         }
         else
         {
             list.Add(Op("paste", Strings.Common_Paste, "paste", "Enter"));
-            if (e.Rich) list.Add(Op("paste-plain", Strings.Clipboard_PastePlain, "text", "Shift+Enter"));
+            if (e.Rich) list.Add(Op("paste-plain", Strings.Clipboard_PastePlain, "text", KeyText(ClipKeyActions.PlainPaste)));
             if (e.Kind == ClipKind.Link) list.Add(Op("open-link", Strings.Clipboard_OpenLink, "external"));
             if (e.Kind == ClipKind.Color) { list.Add(Op("paste-hex", Strings.Clipboard_PasteHex, "hash")); list.Add(Op("paste-rgb", Strings.Clipboard_PasteRgb, "palette")); }
-            list.Add(Op("edit", Strings.Common_Edit, "pencil", "Ctrl+E"));
-            if (row.CanSplit) list.Add(Op("words", Strings.Words_Open, "words", "Ctrl+B"));
+            list.Add(Op("edit", Strings.Common_Edit, "pencil", KeyText(ClipKeyActions.Edit)));
+            if (row.CanSplit) list.Add(Op("words", Strings.Words_Open, "words", KeyText(ClipKeyActions.Words)));
             if (ModuleGate.On(ModuleIds.Memo) && !string.IsNullOrWhiteSpace(e.Text)) list.Add(Op("memo", Strings.Memo_SaveAs, "note"));   // 备忘录（123）
         }
-        if (row.CanRecognize) list.Add(Op("image", Strings.Image_Title, "image", "Ctrl+B"));   // 识别图片（162）
-        if (ModuleGate.On(ModuleIds.Launcher)) list.Add(Op("send", Strings.Clipboard_SendToLauncher, "R", "Tab"));
-        list.Add(Op("tags", Strings.Clipboard_TagsAction, "tag", "Ctrl+T"));
-        list.Add(Op("pin", e.Pinned ? Strings.Clipboard_Unpin : Strings.Clipboard_Pin, e.Pinned ? "pin-off" : "pin", "Ctrl+P"));
-        list.Add(Op("delete", Strings.Common_Delete, "trash", "", danger: true));
+        if (row.CanRecognize) list.Add(Op("image", Strings.Image_Title, "image", KeyText(ClipKeyActions.Words)));   // 识别图片（162）
+        if (ModuleGate.On(ModuleIds.Launcher)) list.Add(Op("send", Strings.Clipboard_SendToLauncher, "R", KeyText(ClipKeyActions.Send)));
+        list.Add(Op("tags", Strings.Clipboard_TagsAction, "tag", KeyText(ClipKeyActions.Tags)));
+        list.Add(Op("pin", e.Pinned ? Strings.Clipboard_Unpin : Strings.Clipboard_Pin, e.Pinned ? "pin-off" : "pin", KeyText(ClipKeyActions.Pin)));
+        list.Add(Op("delete", Strings.Common_Delete, "trash", KeyText(ClipKeyActions.Delete), danger: true));
         EnterMode(ClipMode.Menu, e, Summary(e));
         ops.Clear();
         foreach (var op in list) ops.Add(op);
@@ -197,6 +199,7 @@ public sealed partial class ClipboardView
             case "words": LeaveMode(); OpenWords?.Invoke(this, e); break;
             case "image": LeaveMode(); OpenImage?.Invoke(this, e); break;
             case "memo": LeaveMode(); SaveMemo?.Invoke(this, e); break;
+            case "pin-screen": LeaveMode(); PinEntry(e); break;
             case "target-open" or "target-reveal" when menuTarget is { } target:
                 LeaveQuiet(); AfterUse(); _ = OpenMenuTarget(target, op.Id == "target-reveal", op.Title); break;
             case "send": LeaveQuiet(); if (ForLauncher) UseInLauncher?.Invoke(this, e); else SendToLauncher?.Invoke(this, e); break;

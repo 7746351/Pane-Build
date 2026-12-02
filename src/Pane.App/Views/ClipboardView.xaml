@@ -1,7 +1,7 @@
-﻿<?xml version="1.0" encoding="utf-8"?>
+<?xml version="1.0" encoding="utf-8"?>
 <!--
   剪贴板（设计负责人）。照原型 prototype/index.html #clipboard 和 style.css「剪贴板」一节。
-  宽 372、高 640：搜索框 → 类型筛选 → 分组列表（已固定 / 今天 / 更早）→ 底部快捷键提示。
+  宽 320 / 372 / 456（设置里三档，PANE-24，标准 372）、高 640（随内容时是最高高度）：搜索框 → 类型筛选 → 分组列表（已固定 / 今天 / 更早）→ 底部快捷键提示。
   已固定区多于 3 条时收起，末尾一行展开行（docs/design.md「剪贴板已固定区可折叠」）。
 -->
 <UserControl

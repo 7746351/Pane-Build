@@ -7,6 +7,8 @@ using Pane.Localization;
 // 附件：复制后 3 秒内呼出自动带入，或从剪贴板「交给启动器」；有附件时列表换成对附件的动作。
 // AI：选 AI 项后结果卡片代替列表；Enter 粘贴回原窗口、Ctrl+C 复制、Ctrl+R 重新生成、Tab 继续对话（翻译是翻译窗口）。
 // Esc 分步：AI 卡片 → 回到列表；有输入 → 清空；有附件 → 去掉；最后收起（docs/design.md「Esc 分步」）。
+// 文件行（PANE-30 / 31，2026-12-02）：可以按住拖出到聊天窗口、网页上传区域、资源管理器；Ctrl+C（输入框没有选中文字时）复制文件。
+// 首页可在应用下方列出「最近文件」（设置 → 启动器「在首页显示最近文件」，默认关）。
 using System.Numerics;
 using Microsoft.UI.Composition;
 using Microsoft.UI.Input;
@@ -26,7 +28,7 @@ using Windows.UI.Core;
 
 namespace Pane.Views;
 
-public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpeningSize, IDisposable
+public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpeningSize, IPanelDragSource, IDisposable
 {
     const double SearchRowHeight = 60, FootHeight = 34;
     // 宽度、应用行数、文件个数跟设置走（issue 24，docs/design.md「启动器尺寸与显示数量」）：格子 82 宽，左右内边距各 8 + 1，
@@ -78,13 +80,20 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
     ClipEntry? attachment, pendingAttachment;
     nint previousWindow;
     string shownQuery = "";
+    // 首选项（PANE-22，issue 99）：按使用频率排出来、没有算式时默认选中的那一项；不单独成组，留在原来的组里排第一
+    string? preferredId;
+    // 板块折叠（PANE-23，issue 101）：这次打开期间点组名 / 「展开 N 项」改过的，键是 LauncherSectionKeys，true = 折叠；呼出时清掉，照设置
+    readonly Dictionary<string, bool> foldOverride = [];
     AiRequest? cardRequest;
     string cardTitle = "";
     // 附加操作（050，issue 10）：正在列谁的操作；每行对应的操作
     LauncherItem? menuItem;
     List<MenuEntry> menuEntries = [];
 
-    /// <summary>操作列表的一行：Pin 是界面自己做的固定 / 取消固定（issue 27）；否则 Action 为服务给的操作，为空是「打开」。</summary>
+    /// <summary>
+    /// 操作列表的一行：Pin 是界面自己做的固定 / 取消固定（issue 27）；否则 Action 为服务给的操作，为空是「打开」。
+    /// Action = CopyFile（PANE-31）也是界面自己加、自己做的（文件、文件夹都有），走 ISelectionActions.CopyFilesAsync，不交给服务。
+    /// </summary>
     readonly record struct MenuEntry(LauncherItemAction? Action = null, bool Pin = false, bool Hotkey = false, bool Admin = false);
     /// <summary>应用快捷键（122）：Ctrl+K「设置快捷键」，宿主加进设置并打开 设置 → 快捷键。</summary>
     public event Action<LauncherItem>? SetAppHotkey;
@@ -129,6 +138,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         Loaded += (_, _) => HideClearButton();
         Input.GotFocus += (_, _) => HideClearButton();
         Sections.PointerMoved += OnResultsPointerMoved;
+        // 拖出（PANE-30）：行里有自己处理按下的控件，按下、松开都要收到已处理的事件
+        Sections.AddHandler(PointerPressedEvent, new PointerEventHandler(OnResultsPressed), true);
+        Sections.AddHandler(PointerReleasedEvent, new PointerEventHandler(OnResultsReleased), true);
         Sections.Tapped += OnResultsTapped;
         Sections.RightTapped += OnResultsRightTapped;
         Card.ContentGrew += (_, _) => RequestHeight();
@@ -181,6 +193,7 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         ExitAi();
         if (aliasItem is not null) { aliasItem = null; SetAttachment(attachment, animate: false); }   // 上次没保存的别名编辑作废
         menuItem = null;   // 每次呼出都从结果列表开始
+        foldOverride.Clear();   // 板块折叠只在这次打开期间有效（PANE-23）
         // 附件：交过来的优先；否则复制后几秒内呼出（设置里定，0 = 关），带入刚复制的内容（不清空系统剪贴板）
         var attach = pendingAttachment;
         pendingAttachment = null;
@@ -430,6 +443,7 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
     List<LauncherItem> ActionItems()
     {
         var items = new List<LauncherItem>();
+        var actions = ((App)Application.Current).Store.Current.Ai.Actions;
         foreach (var id in Options.ActionRow)
         {
             if (!AiOn && id.StartsWith("ai:", StringComparison.Ordinal)) continue;
@@ -438,8 +452,8 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
                 "ai:translate" => (Strings.Common_Translate, "translate"),
                 "ai:ask" => (Strings.Launcher_AskAi, "ai"),
                 "files" => (Strings.Launcher_SearchFiles, "folder"),
-                _ when id.StartsWith("ai:", StringComparison.Ordinal) && ai.Actions.FirstOrDefault(x => x.Id == id[3..]) is { } act => (act.Name, act.Glyph),
-                _ when id.StartsWith("web:", StringComparison.Ordinal) && Engine(id) is { } engine => (engine.Name, "globe"),
+                _ when id.StartsWith("ai:", StringComparison.Ordinal) && actions.FirstOrDefault(x => x.Id == id[3..]) is { } act => (act.Label, act.Glyph),
+                _ when id.StartsWith("web:", StringComparison.Ordinal) && Engine(id) is { } engine => (engine.Label, "globe"),
                 _ => null,
             };
             if (a is { } v) items.Add(new("act:" + id, LauncherItemKind.Action, LauncherGroups.Actions, v.name, null, new(v.glyph)));
@@ -573,7 +587,7 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         EngineGlyph.Visibility = glyph is { FullBleed: false } ? Visibility.Visible : Visibility.Collapsed;
         EngineFull.Visibility = glyph is { FullBleed: true } ? Visibility.Visible : Visibility.Collapsed;
         // 取不到图标：玻璃底上放站点名的首字
-        EngineMono.Text = EngineBadgeImages.Monogram(engine.Name);
+        EngineMono.Text = EngineBadgeImages.Monogram(engine.Label);
         EngineMono.Visibility = glyph is null ? Visibility.Visible : Visibility.Collapsed;
     }
 
@@ -687,8 +701,20 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         rows = [];
         sections = [];
         webEngine = null;
+        preferredId = null;
         LauncherSection Section(string label, LauncherSectionKind kind) { var s = new LauncherSection(label, kind, []); sections.Add(s); return s; }
         void Add(LauncherSection s, LauncherItem item, LauncherCell cell, string? number = null) { var r = new LauncherRow(item, rows.Count, cell, number); rows.Add(r); s.Rows.Add(r); }
+        // 可自定义的板块（PANE-23）：隐藏的由调用方直接跳过；折叠的只出组名和「展开 N 项」一行，返回 null，调用方不再往里加；
+        // 显示的照常建组，组名可以点击折叠
+        LauncherSection? Board(string key, string label, LauncherSectionKind kind, int count, string? name = null)
+        {
+            bool folded = Mode(key) == Pane.Settings.LauncherSectionMode.Collapsed;
+            var s = new LauncherSection(label, folded ? LauncherSectionKind.List : kind, []) { GroupId = key, Foldable = true, Folded = folded, ToggleFold = () => ToggleFold(key) };
+            sections.Add(s);
+            if (!folded) return s;
+            Add(s, new("expand:" + key, LauncherItemKind.Action, key, string.Format(Strings.Launcher_ExpandSection, (object?)count), name ?? label, new("chev-d"), Hotkey: "Enter"), LauncherCell.Expand);   // 副标题是底栏「展开「X」」里的名字
+            return null;
+        }
 
         if (result.IsHome)
         {
@@ -696,7 +722,10 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
             var home = Options.Home;
             bool showRecent = home is Pane.Settings.LauncherHome.RecentAndPinned or Pane.Settings.LauncherHome.RecentOnly;
             bool showPinned = home is Pane.Settings.LauncherHome.RecentAndPinned or Pane.Settings.LauncherHome.PinnedOnly;
-            var groups = result.Items.GroupBy(i => i.Group)
+            // 最近文件（PANE-30）另算：列表样式，排在图块下面，只看自己的开关（「未输入时显示」不管它）
+            var recentFiles = HomeRecentFiles && !attachmentMode
+                ? result.Items.Where(i => i.Group == LauncherGroups.RecentFiles && i.Kind is LauncherItemKind.File or LauncherItemKind.Folder).ToList() : [];
+            var groups = result.Items.Where(i => i.Group != LauncherGroups.RecentFiles).GroupBy(i => i.Group)
                 .Where(g => g.Key == LauncherGroups.Recent ? showRecent : g.Key == LauncherGroups.Pinned ? showPinned : home != Pane.Settings.LauncherHome.Nothing)
                 .Select(g => (g.Key, Items: g.ToList())).ToList();
             // 「应用最多显示 N 行」按行分（issue 47）：两组各自换行，所以按整行给。已固定占它需要的行，
@@ -713,6 +742,15 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
                 if (take <= 0) continue;
                 var s = Section(LauncherGroupLabels.Get(key), LauncherSectionKind.Tiles);
                 foreach (var item in items.Take(take)) Add(s, item, LauncherCell.App);
+            }
+            if (recentFiles.Count > 0)
+            {
+                // 个数同「文件最多显示」；服务给的总数多于列出的时，末尾一行进文件窗口看全部（文件窗口未输入时就是最近文件）
+                var s = Section(Strings.Launcher_Group_RecentFiles, LauncherSectionKind.List);
+                foreach (var item in recentFiles.Take(MaxFiles)) Add(s, item, LauncherCell.File);
+                if (Pane.Views.Files.SystemIcons.Enabled) foreach (var r in s.Rows) r.SetSystemIcon(FileIcon(r));
+                if (Math.Max(result.FileTotal, recentFiles.Count) > MaxFiles)
+                    Add(s, new("recent:more", LauncherItemKind.Action, LauncherGroups.RecentFiles, Strings.Launcher_AllRecentFiles, null, new("external")), LauncherCell.More);
             }
         }
         else if (attachmentMode)
@@ -740,8 +778,8 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
             var address = WebAddress(web.Text);
             if (address is not null)
                 Add(Section(Strings.Common_Open, LauncherSectionKind.List), new("direct:url:" + address, LauncherItemKind.Web, LauncherGroups.Direct, address, Strings.Launcher_DirectOpenUrl, new("globe"), Hotkey: "Enter"), LauncherCell.Command);
-            var s = Section(web.Engine.Name, LauncherSectionKind.List);
-            Add(s, WebItem(web.Engine, web.Text, Strings.FormatName(Strings.Launcher_SearchWithQuery, web.Engine.Name, web.Text), address is null ? "Enter" : ""), LauncherCell.Command);   // 有「打开网址」时 Enter 徽标只留给它（空串不显示，但仍按「第一项」处理 Tab）
+            var s = Section(web.Engine.Label, LauncherSectionKind.List);
+            Add(s, WebItem(web.Engine, web.Text, Strings.FormatName(Strings.Launcher_SearchWithQuery, web.Engine.Label, web.Text), address is null ? "Enter" : ""), LauncherCell.Command);   // 有「打开网址」时 Enter 徽标只留给它（空串不显示，但仍按「第一项」处理 Tab）
             var recent = History?.Recent(web.Engine, web.Text, 3) ?? [];
             foreach (var text in recent) AddHistory(s, web.Engine, text);
             if (suggested.Query == web.Engine.Keyword + " " + web.Text)
@@ -751,9 +789,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         {
             // 只输入了「关键字 空格」：列这个站点最近搜过的词；没有记录时一条提示（不执行）
             webEngine = only;
-            var s = Section(only.Name, LauncherSectionKind.List);
+            var s = Section(only.Label, LauncherSectionKind.List);
             foreach (var text in History?.Recent(only, "", 6) ?? []) AddHistory(s, only, text);
-            if (s.Rows.Count == 0) Add(s, new("web:hint", LauncherItemKind.Command, LauncherGroups.Web, Strings.FormatName(Strings.Launcher_WebHint, only.Name), null, new("search")), LauncherCell.Command);
+            if (s.Rows.Count == 0) Add(s, new("web:hint", LauncherItemKind.Command, LauncherGroups.Web, Strings.FormatName(Strings.Launcher_WebHint, only.Label), null, new("search")), LauncherCell.Command);
         }
         else if (DirectQuery(q) is { } direct)
         {
@@ -783,48 +821,44 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
                 var s = Section(Strings.Launcher_Group_Timer, LauncherSectionKind.List);
                 foreach (var item in timers) Add(s, item, LauncherCell.Command);
             }
-            // 服务给的 AI / 网页两组不用了（动作行代替）
-            foreach (var item in result.Items.Where(i => i.Kind == LauncherItemKind.Calculation).Take(1))
-                Add(Section("", LauncherSectionKind.Calc), item, LauncherCell.Calc);
-            // 最佳结果（121，issue 69 / 86）：同样的输入以前选过的那一项，跨组一条、列表样式，没有算式时默认选中；下面各组按 Group 排除它
-            foreach (var item in result.Items.Where(i => i.Group == LauncherGroups.Best).Take(1))
-            {
-                var s = Section(Strings.Launcher_Group_Best, LauncherSectionKind.List);
-                var cell = item.Kind switch { LauncherItemKind.App => LauncherCell.App, LauncherItemKind.File or LauncherItemKind.Folder => LauncherCell.File, _ => LauncherCell.Command };
-                Add(s, item, cell);
-                if (cell == LauncherCell.File && Pane.Views.Files.SystemIcons.Enabled) foreach (var r in s.Rows) r.SetSystemIcon(FileIcon(r));
-            }
-            var apps = result.Items.Where(i => i.Kind is LauncherItemKind.App or LauncherItemKind.Command && i.Group is not (LauncherGroups.Settings or LauncherGroups.Timer or LauncherGroups.Best)).Take(MaxApps).ToList();
-            if (apps.Count > 0)
-            {
-                var s = Section(Strings.Launcher_Group_Applications, LauncherSectionKind.Tiles);
-                foreach (var item in apps) Add(s, item, item.Kind == LauncherItemKind.App ? LauncherCell.App : LauncherCell.Command);
-            }
+            // 服务给的 AI / 网页两组不用了（动作行代替）。算式只有显示 / 隐藏，没有折叠（只有一张卡片）
+            if (Mode(Pane.Settings.LauncherSectionKeys.Calculation) != Pane.Settings.LauncherSectionMode.Hidden)
+                foreach (var item in result.Items.Where(i => i.Kind == LauncherItemKind.Calculation).Take(1))
+                    Add(Section("", LauncherSectionKind.Calc), item, LauncherCell.Calc);
+            // 首选项（PANE-22，issue 99，2026-12-01 用户定）：不再单独一行「最佳结果」，留在自己的组里排第一（服务按使用频率排好，给 Preferred，173）。
+            // 界面再按 Preferred 稳定排一次：服务补出来的文件首选项接在结果末尾，也要排到文件组最前、不被「文件最多显示」挤掉
+            preferredId = result.Preferred;
+            List<LauncherItem> First(IEnumerable<LauncherItem> list) => [.. list.OrderBy(i => i.Id == preferredId ? 0 : 1)];
+            var apps = First(result.Items.Where(i => i.Kind is LauncherItemKind.App or LauncherItemKind.Command && i.Group is not (LauncherGroups.Settings or LauncherGroups.Timer))).Take(MaxApps).ToList();
+            if (apps.Count > 0 && Mode(Pane.Settings.LauncherSectionKeys.Applications) != Pane.Settings.LauncherSectionMode.Hidden
+                && Board(Pane.Settings.LauncherSectionKeys.Applications, Strings.Launcher_Group_Applications, LauncherSectionKind.Tiles, apps.Count) is { } appSection)
+                foreach (var item in apps) Add(appSection, item, item.Kind == LauncherItemKind.App ? LauncherCell.App : LauncherCell.Command);
             // 系统设置和组件（037）：名字长，排成列表，在应用后面、动作行前面
-            var settings = result.Items.Where(i => i.Kind == LauncherItemKind.Command && i.Group == LauncherGroups.Settings).Take(MaxSettings).ToList();
-            if (settings.Count > 0)
-            {
-                var s = Section(Strings.Launcher_Group_Settings, LauncherSectionKind.List);
-                foreach (var item in settings) Add(s, item, LauncherCell.Command);
-            }
+            var settings = First(result.Items.Where(i => i.Kind == LauncherItemKind.Command && i.Group == LauncherGroups.Settings)).Take(MaxSettings).ToList();
+            if (settings.Count > 0 && Mode(Pane.Settings.LauncherSectionKeys.Settings) != Pane.Settings.LauncherSectionMode.Hidden
+                && Board(Pane.Settings.LauncherSectionKeys.Settings, Strings.Launcher_Group_Settings, LauncherSectionKind.List, settings.Count) is { } settingSection)
+                foreach (var item in settings) Add(settingSection, item, LauncherCell.Command);
             var actions = ActionItems();
-            if (actions.Count > 0)
+            if (actions.Count > 0 && Mode(Pane.Settings.LauncherSectionKeys.Actions) != Pane.Settings.LauncherSectionMode.Hidden
+                && Board(Pane.Settings.LauncherSectionKeys.Actions, string.Format(Strings.Launcher_AttachmentTarget, (object?)((q.Length > 24 ? q[..24] + "…" : q))), LauncherSectionKind.Tiles, actions.Count, Strings.Settings_Launcher_ActionRow) is { } actionSection)
             {
-                var s = Section(string.Format(Strings.Launcher_AttachmentTarget, (object?)((q.Length > 24 ? q[..24] + "…" : q))), LauncherSectionKind.Tiles);
-                for (int i = 0; i < actions.Count; i++) Add(s, actions[i], LauncherCell.Action, i < 9 ? (i + 1).ToString() : null);
-                foreach (var r in s.Rows) _ = FillEngineIcon(r);
+                for (int i = 0; i < actions.Count; i++) Add(actionSection, actions[i], LauncherCell.Action, i < 9 ? (i + 1).ToString() : null);
+                foreach (var r in actionSection.Rows) _ = FillEngineIcon(r);
             }
-            // 常用（设置里加的文件 / 文件夹）在前，再是 Everything 的前 3 个
-            var favorites = result.Items.Where(i => i.Kind is LauncherItemKind.File or LauncherItemKind.Folder && i.Group is not (LauncherGroups.Files or LauncherGroups.Direct or LauncherGroups.Best)).ToList();
+            // 常用（设置里加的文件 / 文件夹）在前，再是 Everything 的前 3 个；首选项是文件时排在最前
+            var favorites = result.Items.Where(i => i.Kind is LauncherItemKind.File or LauncherItemKind.Folder && i.Group is not (LauncherGroups.Files or LauncherGroups.Direct)).ToList();
             var files = result.Items.Where(i => i.Kind is LauncherItemKind.File or LauncherItemKind.Folder && i.Group == LauncherGroups.Files).ToList();
-            if (favorites.Count + files.Count > 0)
+            var fileRows = First(favorites.Concat(files.Take(MaxFiles)).Concat(files.Skip(MaxFiles).Where(i => i.Id == preferredId)));
+            if (fileRows.Count > 0 && Mode(Pane.Settings.LauncherSectionKeys.Files) != Pane.Settings.LauncherSectionMode.Hidden)
             {
-                var s = Section(Strings.Launcher_Group_Files, LauncherSectionKind.List);
-                foreach (var item in favorites.Concat(files.Take(MaxFiles))) Add(s, item, LauncherCell.File);
-                if (Pane.Views.Files.SystemIcons.Enabled) foreach (var r in s.Rows) r.SetSystemIcon(FileIcon(r));
                 int total = Math.Max(result.FileTotal, files.Count);
-                if (total > MaxFiles)
-                    Add(s, new("files:more", LauncherItemKind.Action, LauncherGroups.Files, string.Format(Strings.Launcher_AllFileResults, (object?)(total)), null, new("external")), LauncherCell.More);
+                if (Board(Pane.Settings.LauncherSectionKeys.Files, Strings.Launcher_Group_Files, LauncherSectionKind.List, fileRows.Count) is { } s)
+                {
+                    foreach (var item in fileRows) Add(s, item, LauncherCell.File);
+                    if (Pane.Views.Files.SystemIcons.Enabled) foreach (var r in s.Rows) r.SetSystemIcon(FileIcon(r));
+                    if (total > MaxFiles)
+                        Add(s, new("files:more", LauncherItemKind.Action, LauncherGroups.Files, string.Format(Strings.Launcher_AllFileResults, (object?)(total)), null, new("external")), LauncherCell.More);
+                }
             }
         }
 
@@ -832,11 +866,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         if (q.Length > 0 && menuItem is null && !attachmentMode && !q.StartsWith('>'))
         {
             var notes = result.Items.Where(i => i.Group == LauncherGroups.Notes && i.Kind == LauncherItemKind.Note).ToList();
-            if (notes.Count > 0 && DirectQuery(q) is null && KeywordQuery(q) is null)
-            {
-                var s = Section(Strings.Memo_Title, LauncherSectionKind.List);
+            if (notes.Count > 0 && DirectQuery(q) is null && KeywordQuery(q) is null && Mode(Pane.Settings.LauncherSectionKeys.Notes) != Pane.Settings.LauncherSectionMode.Hidden
+                && Board(Pane.Settings.LauncherSectionKeys.Notes, Strings.Memo_Title, LauncherSectionKind.List, notes.Count) is { } s)
                 foreach (var item in notes) Add(s, item, LauncherCell.Command);
-            }
         }
 
         lastResult = result;
@@ -854,19 +886,51 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         RequestHeight();
         // 设计预览（只在演示模式）：PANE_DESIGN_RESULT_NUMBERS=1 结果一出来就显示 Ctrl 序号（后台截图按不了 Ctrl）
         if (DesignResultNumbers) ShowResultNumbers(true);
+        // 同上：PANE_DESIGN_ALT_NUMBERS=1 显示动作格子的 Alt 序号（issue 100 核对徽章用）
+        if (DesignAltNumbers) ShowNumbers(true);
     }
     static readonly bool DesignResultNumbers = Environment.GetEnvironmentVariable("PANE_DEMO") == "1" && Environment.GetEnvironmentVariable("PANE_DESIGN_RESULT_NUMBERS") == "1";
+    // 设计预览（只在演示模式）：PANE_DESIGN_RECENT_FILES=1 首页显示「最近文件」，不用改设置文件（PANE-30）
+    static bool HomeRecentFiles => Options.HomeRecentFiles || Environment.GetEnvironmentVariable("PANE_DEMO") == "1" && Environment.GetEnvironmentVariable("PANE_DESIGN_RECENT_FILES") == "1";
+    static readonly bool DesignAltNumbers = Environment.GetEnvironmentVariable("PANE_DEMO") == "1" && Environment.GetEnvironmentVariable("PANE_DESIGN_ALT_NUMBERS") == "1";
 
-    // 默认选中：算式 > 第一个应用 > 第一个文件 > 第一个动作（翻译）。动作行位置固定，不因为默认选中挪位置
+    // 默认选中：算式 > 首选项 > 第一个应用 > 第一个文件 > 第一个动作（翻译）。动作行位置固定，不因为默认选中挪位置
     int DefaultSelection()
     {
         int Find(Func<LauncherRow, bool> f) => rows.FindIndex(r => f(r));
-        // 最佳结果（121）：没有算式时默认选它
-        int best = Find(r => r.Item.Group == LauncherGroups.Best);
+        // 首选项（PANE-22；原来的「最佳结果」）：没有算式时默认选它；它在折叠的板块里时没有这一行，照常往下找
+        int best = preferredId is null ? -1 : Find(r => r.Item.Id == preferredId && r.IsResult);
         if (best >= 0 && Find(r => r.Cell == LauncherCell.Calc) < 0) return best;
         int i = Find(r => r.Cell is LauncherCell.Calc or LauncherCell.App or LauncherCell.Command or LauncherCell.Attachment);
         if (i < 0) i = Find(r => r.Cell == LauncherCell.File);
+        if (i < 0) i = Find(r => r.Cell != LauncherCell.Expand);
         return i < 0 ? 0 : i;
+    }
+
+    // ---------------- 板块折叠（PANE-23） ----------------
+
+    static Pane.Settings.LauncherSectionMode SettingMode(string key) => DesignSections is { } d && d.TryGetValue(key, out var m) ? m : Options.SectionMode(key);
+    // 设计预览（只在演示模式）：PANE_DESIGN_SECTIONS=files:Collapsed,actions:Hidden 覆盖板块设置，不用改设置文件就能截折叠 / 隐藏
+    static readonly Dictionary<string, Pane.Settings.LauncherSectionMode>? DesignSections =
+        Environment.GetEnvironmentVariable("PANE_DEMO") == "1" && Environment.GetEnvironmentVariable("PANE_DESIGN_SECTIONS") is { Length: > 0 } v
+            ? v.Split(',').Select(x => x.Split(':')).Where(x => x.Length == 2 && Enum.TryParse<Pane.Settings.LauncherSectionMode>(x[1], true, out _))
+                .ToDictionary(x => x[0], x => Enum.Parse<Pane.Settings.LauncherSectionMode>(x[1], true))
+            : null;
+
+    Pane.Settings.LauncherSectionMode Mode(string key)
+    {
+        var mode = SettingMode(key);
+        if (mode == Pane.Settings.LauncherSectionMode.Hidden || !foldOverride.TryGetValue(key, out var folded)) return mode;
+        return folded ? Pane.Settings.LauncherSectionMode.Collapsed : Pane.Settings.LauncherSectionMode.Shown;
+    }
+
+    // 点组名、在「展开 N 项」上按 Enter：这次打开期间切换折叠；重画后展开的选中这一组第一项，折叠的选中「展开」那一行
+    void ToggleFold(string key)
+    {
+        if (lastResult is not { } r || menuItem is not null) return;
+        foldOverride[key] = Mode(key) != Pane.Settings.LauncherSectionMode.Collapsed;
+        Render(r, Input.Text, attachmentMode: false);
+        if (sections.FirstOrDefault(x => x.GroupId == key) is { Rows.Count: > 0 } s) Select(s.Rows[0].Index);
     }
 
     void RequestHeight()
@@ -901,14 +965,16 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
             // 直达（098 / issue 52）：打开网址
             LauncherCell.Command when item.Group == LauncherGroups.Direct => (string.Format(Strings.Launcher_OpenTarget, (object?)(item.Title)), [(["Enter"], Strings.Common_Open)]),
             // 关键字搜网页（issue 43）：底栏写用哪个站点，不重复结果行；历史行多一个 Shift+Delete 删除
-            LauncherCell.Command when item.Kind == LauncherItemKind.Web && webEngine is { } we => (Strings.FormatName(Strings.Launcher_SearchUsing, we.Name),
+            LauncherCell.Command when item.Kind == LauncherItemKind.Web && webEngine is { } we => (Strings.FormatName(Strings.Launcher_SearchUsing, we.Label),
                 row.HistoryText is null ? [(["Enter"], Strings.Common_Search), (["Tab"], Strings.Launcher_FillInput)] : [(["Enter"], Strings.Common_Search), (["Tab"], Strings.Launcher_FillInput), (["Shift", "+", "Delete"], Strings.Common_Delete)]),
             LauncherCell.Command when item.Kind == LauncherItemKind.Web => (item.Hotkey is null ? string.Format(Strings.Launcher_SearchTarget, (object?)(item.Title)) : item.Title, [(["Enter"], Strings.Common_Search), (["Tab"], Strings.Launcher_FillInput)]),
             LauncherCell.Command when item.Group == LauncherGroups.Timer => (item.Title.TrimEnd('…'), [(["Enter"], item.Id == "power:panel" ? Strings.Common_Open : item.Id == "power:cancel" ? Strings.Common_Execute : Strings.Timer_Go)]),
             LauncherCell.Command when item.Group == LauncherGroups.Settings => (string.Format(Strings.Launcher_OpenTarget, (object?)(item.Title)), [(["Enter"], Strings.Common_Open)]),
             LauncherCell.Command => (item.Title, [(["Enter"], Strings.Common_Execute)]),
             LauncherCell.File => (string.Format(Strings.Launcher_OpenTarget, (object?)(item.Title)), [(["Enter"], Strings.Common_Open), (["Tab"], Strings.Launcher_ViewInFiles), (["Ctrl", "+", "K"], Strings.Launcher_MoreActions)]),
+            LauncherCell.More when item.Id == "recent:more" => (Strings.Launcher_ViewRecentInFiles, [(["Enter"], Strings.Launcher_OpenFiles)]),
             LauncherCell.More => (string.Format(Strings.Launcher_SearchInFiles, (object?)(q)), [(["Enter"], Strings.Launcher_OpenFiles)]),
+            LauncherCell.Expand => (string.Format(Strings.Launcher_ExpandTarget, (object?)(item.Subtitle)), [(["Enter"], Strings.Launcher_Expand)]),
             LauncherCell.Action => ActionFoot(ActionId(item), item.Title, q),
             LauncherCell.Attachment when item.Id == "target:open" => (string.Format(Strings.Launcher_OpenTarget, (object?)(item.Title)), [(["Enter"], Strings.Common_Open)]),
             LauncherCell.Attachment when item.Id == "target:reveal" => (item.Title, [(["Enter"], Strings.Common_Open)]),
@@ -1167,6 +1233,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         if (Down(VirtualKey.Menu) && e.Key is >= VirtualKey.Number1 and <= VirtualKey.Number9)
         {
             var n = (e.Key - VirtualKey.Number1 + 1).ToString();
+            // 动作行折叠着（PANE-23）：Alt+数字照样触发，先展开再执行
+            if (!rows.Any(r => r.Cell == LauncherCell.Action) && shownQuery.Length > 0 && Mode(Pane.Settings.LauncherSectionKeys.Actions) == Pane.Settings.LauncherSectionMode.Collapsed)
+                ToggleFold(Pane.Settings.LauncherSectionKeys.Actions);
             if (rows.FirstOrDefault(r => r.Cell == LauncherCell.Action && r.Number == n) is { } hit) { Select(hit.Index); _ = Execute(hit.Index, false, false); }
             e.Handled = true;
             return;
@@ -1185,6 +1254,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         switch (e.Key)
         {
             case VirtualKey.K when ctrl: _ = OpenMenu(selected); break;
+            // 复制文件（PANE-31）：输入框里选中了文字时照常复制文字
+            case VirtualKey.C when ctrl && !Down(VirtualKey.Shift) && Input.SelectionLength == 0 && selected >= 0 && selected < rows.Count && IsFileRow(rows[selected]):
+                _ = CopyFile(rows[selected]); break;
             case VirtualKey.Down: navigating = true; MoveLine(1); break;
             case VirtualKey.Up: navigating = true; MoveLine(-1); break;
             case VirtualKey.Right when ArrowsMoveTiles: MoveInLine(1); break;
@@ -1216,12 +1288,102 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
 
     void OnResultsPointerMoved(object sender, PointerRoutedEventArgs e)
     {
+        if (pressElement is not null) { TryStartDrag(e); return; }
+        if (draggingOut) return;
         if (RowFrom(e.OriginalSource) is { } row && row.Index != selected) Select(row.Index, scroll: false);
     }
 
     void OnResultsTapped(object sender, TappedRoutedEventArgs e)
     {
         if (RowFrom(e.OriginalSource) is { } row) _ = Execute(row.Index, false, false);
+    }
+
+    // ---------------- 拖出文件（PANE-30，issue 96） ----------------
+    // 文件行（搜索结果、常用、最近文件、直达里的文件 / 文件夹）按住移动超过 6 像素才开始拖，单击照常打开（同文件窗口，2026-10-31 的教训）。
+    // 拖动只在结果区：搜索行是 MoveSurface（拖动启动器本身），两处不重叠；格子（应用、动作）不能拖。
+    // 拖动期间宿主不因失焦收起，鼠标离开启动器后淡出并让鼠标穿透（IPanelDragSource，宿主实现）；放下后收起启动器，取消则留在原处
+    public event EventHandler? DragOutStarted;
+    public event EventHandler<bool>? DragOutEnded;
+    FrameworkElement? pressElement;
+    Point pressAt;
+    bool draggingOut;
+
+    static bool IsFileRow(LauncherRow row) => row.Cell == LauncherCell.File && row.Item.Kind is LauncherItemKind.File or LauncherItemKind.Folder;
+
+    static FrameworkElement? RowElement(object source)
+    {
+        for (var d = source as DependencyObject; d is not null; d = VisualTreeHelper.GetParent(d))
+            if (d is FrameworkElement { DataContext: LauncherRow } f) return f;
+        return null;
+    }
+
+    void OnResultsPressed(object sender, PointerRoutedEventArgs e)
+    {
+        var p = e.GetCurrentPoint(Sections);
+        pressElement = p.Properties.IsLeftButtonPressed && menuItem is null && !aiMode && !draggingOut
+            && RowElement(e.OriginalSource) is { DataContext: LauncherRow row } f && IsFileRow(row) ? f : null;
+        pressAt = p.Position;
+    }
+
+    void OnResultsReleased(object sender, PointerRoutedEventArgs e) => pressElement = null;
+
+    async void TryStartDrag(PointerRoutedEventArgs e)
+    {
+        if (pressElement is not { DataContext: LauncherRow row } element) return;
+        var p = e.GetCurrentPoint(Sections);
+        if (!p.Properties.IsLeftButtonPressed) { pressElement = null; return; }
+        if (Math.Abs(p.Position.X - pressAt.X) < 6 && Math.Abs(p.Position.Y - pressAt.Y) < 6) return;
+        pressElement = null;
+        if (row.Index != selected) Select(row.Index, scroll: false);
+        element.DragStarting -= OnRowDragStarting;
+        element.DragStarting += OnRowDragStarting;
+        draggingOut = true;
+        DragOutStarted?.Invoke(this, EventArgs.Empty);
+        var result = Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+        try { result = await element.StartDragAsync(e.GetCurrentPoint(element)); }
+        catch (Exception) { }
+        finally
+        {
+            element.DragStarting -= OnRowDragStarting;
+            draggingOut = false;
+            bool dropped = result != Windows.ApplicationModel.DataTransfer.DataPackageOperation.None;
+            DragOutEnded?.Invoke(this, dropped);
+            if (dropped) CloseRequested?.Invoke(this, EventArgs.Empty);   // 放下了：同打开一项后收起
+        }
+    }
+
+    // 交给拖放目标的是文件本身（StorageItems → CF_HDROP），只允许复制；文件已经不在了就不拖
+    async void OnRowDragStarting(UIElement sender, DragStartingEventArgs args)
+    {
+        if (sender is not FrameworkElement { DataContext: LauncherRow row }) { args.Cancel = true; return; }
+        var deferral = args.GetDeferral();
+        try
+        {
+            var path = FilePath(row.Item);
+            Windows.Storage.IStorageItem item = row.Item.Kind == LauncherItemKind.Folder
+                ? await Windows.Storage.StorageFolder.GetFolderFromPathAsync(path)
+                : await Windows.Storage.StorageFile.GetFileFromPathAsync(path);
+            args.Data.SetStorageItems([item]);
+            args.Data.RequestedOperation = Windows.ApplicationModel.DataTransfer.DataPackageOperation.Copy;
+        }
+        catch (Exception) { args.Cancel = true; }
+        finally { deferral.Complete(); }
+    }
+
+    // 复制文件（PANE-31）：Ctrl+C 和操作列表「复制文件 / 复制文件夹」共用。写成文件（同资源管理器 Ctrl+C），进剪贴板历史；成功后收起启动器
+    async Task CopyFile(LauncherRow row)
+    {
+        var item = row.Item;
+        string what = item.Kind == LauncherItemKind.Folder ? Strings.Common_CopyFolder : Strings.Common_CopyFile;
+        try { await output.CopyFilesAsync([FilePath(item)], CancellationToken.None); }
+        catch (Exception e)
+        {
+            if (App.FailureReason(e) is { } reason && row.Index < rows.Count && ReferenceEquals(rows[row.Index], row))
+                ShowFailure(row, string.Format(Strings.Common_ActionFailed, (object?)what, (object?)reason));
+            return;
+        }
+        menuItem = null;
+        CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 
     void OnResultsRightTapped(object sender, RightTappedRoutedEventArgs e)
@@ -1366,8 +1528,11 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         // 展开成二级窗口的几种
         switch (row.Cell)
         {
+            case LauncherCell.Expand:
+                if (!tab) ToggleFold(item.Group);
+                return;
             case LauncherCell.More:
-                OpenFiles?.Invoke(q, null); return;
+                OpenFiles?.Invoke(item.Id == "recent:more" ? "" : q, null); return;   // 文件窗口未输入时就是最近文件（PANE-30）
             case LauncherCell.File when tab:
                 OpenFiles?.Invoke(q, FilePath(item)); return;
             case LauncherCell.File when ctrl:
@@ -1401,11 +1566,29 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         }
 
         // 截图（165 / 171）：收起启动器、交给截图服务；宿主先立即藏起启动器再冻结（166），搜索记忆由服务照常记下
-        if (item.Id == "screenshot" && item.Kind == LauncherItemKind.Command)
+        // 延时截图（PANE-26，任务 174 加命令 Id = delay-screenshot）：同样收起启动器，交给服务倒计时
+        if (item.Id is "screenshot" or "delay-screenshot" && item.Kind == LauncherItemKind.Command)
         {
             try { await search.ExecuteAsync(item, CancellationToken.None); } catch (Exception) { }
             CloseRequested?.Invoke(this, EventArgs.Empty);
-            ((App)Application.Current).Screenshot?.Request(ScreenshotSource.Launcher);
+            var service = ((App)Application.Current).Screenshot;
+            if (item.Id == "screenshot") service?.Request(ScreenshotSource.Launcher);
+            else service?.RequestDelayed(ScreenshotSource.Launcher);
+            return;
+        }
+        // 「最近文件」命令（PANE-30，任务 178 加命令 Id = recent-files）：打开文件窗口、不带输入，列出最近打开过的文件；服务照常记搜索记忆
+        if (item.Id == "recent-files" && item.Kind == LauncherItemKind.Command)
+        {
+            try { await search.ExecuteAsync(item, CancellationToken.None); } catch (Exception) { }
+            OpenFiles?.Invoke("", null);
+            return;
+        }
+        // 录屏（PANE-29，任务 177 加命令 Id = record-screen）：收起启动器，以录屏模式打开截图层（正在录制时 = 停止并保存）
+        if (item.Id == "record-screen" && item.Kind == LauncherItemKind.Command)
+        {
+            try { await search.ExecuteAsync(item, CancellationToken.None); } catch (Exception) { }
+            CloseRequested?.Invoke(this, EventArgs.Empty);
+            ((App)Application.Current).RequestRecord(ScreenshotSource.Launcher);
             return;
         }
         // 定时关机（058）：「定时关机…」由界面打开定时窗口；定好 / 取消照常走服务
@@ -1476,7 +1659,17 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         Disarm();
         menuItem = row.Item;
         bool hotkey = pinnable && row.Item.Id.StartsWith("app:", StringComparison.Ordinal) && SetAppHotkey is not null;   // 应用快捷键（122）：只给应用
-        menuEntries = [new(), .. pinnable ? [new MenuEntry(Pin: true)] : Array.Empty<MenuEntry>(), .. hotkey ? [new MenuEntry(Hotkey: true)] : Array.Empty<MenuEntry>(), .. list.SelectMany(a => a == LauncherItemAction.RunAsAdmin && pinnable ? [new MenuEntry(a), new MenuEntry(Admin: true)] : new[] { new MenuEntry(a) })];   // 「总是以管理员身份运行」紧跟在「以管理员身份运行」后面（146）
+        // 复制文件（PANE-31）：文件、文件夹由界面自己加，排在「复制路径」前面（服务没给「复制路径」时排在最后）
+        if (IsFileRow(row) && !list.Contains(LauncherItemAction.CopyFile))
+        {
+            var withCopy = list.ToList();
+            int at = withCopy.IndexOf(LauncherItemAction.CopyPath);
+            withCopy.Insert(at >= 0 ? at : withCopy.Count, LauncherItemAction.CopyFile);
+            list = withCopy;
+        }
+        // 打开新窗口（PANE-32）：服务只在应用已有窗口时给，排在「打开」正下方
+        bool newWindow = list.Contains(LauncherItemAction.NewWindow);
+        menuEntries = [new(), .. newWindow ? [new MenuEntry(LauncherItemAction.NewWindow)] : Array.Empty<MenuEntry>(), .. pinnable ? [new MenuEntry(Pin: true)] : Array.Empty<MenuEntry>(), .. hotkey ? [new MenuEntry(Hotkey: true)] : Array.Empty<MenuEntry>(), .. list.Where(a => a != LauncherItemAction.NewWindow).SelectMany(a => a == LauncherItemAction.RunAsAdmin && pinnable ? [new MenuEntry(a), new MenuEntry(Admin: true)] : new[] { new MenuEntry(a) })];   // 「总是以管理员身份运行」紧跟在「以管理员身份运行」后面（146）
         var s = new LauncherSection(row.Item.Title, LauncherSectionKind.List, []);
         sections = [s];
         rows = [];
@@ -1506,7 +1699,9 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         null => (Strings.Common_Open, "external"),
         LauncherItemAction.RunAsAdmin => (Strings.Launcher_RunAsAdmin, "shield"),
         LauncherItemAction.OpenLocation => (Strings.Common_OpenContainingFolder, "folder"),
-        LauncherItemAction.CopyPath => (Strings.Common_CopyPath, "copy"),
+        LauncherItemAction.NewWindow => (Strings.Launcher_NewWindow, "plus"),                 // PANE-32：已有窗口时另行打开
+        LauncherItemAction.CopyFile => (item.Kind == LauncherItemKind.Folder ? Strings.Common_CopyFolder : Strings.Common_CopyFile, "copy"),   // PANE-31
+        LauncherItemAction.CopyPath => (Strings.Common_CopyPath, "link"),
         LauncherItemAction.Properties => (Strings.Launcher_Properties, "info"),
         LauncherItemAction.RemoveFromApps => (Strings.Launcher_RemoveFromApps, "eye-off"),   // 057：不删文件，只是不再列出
         LauncherItemAction.EditAliases => (Strings.Launcher_EditAliases, "hash"),           // 078 / issue 33
@@ -1534,6 +1729,7 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         if (menuEntries[row.Index].Hotkey) { menuItem = null; Disarm(); CloseRequested?.Invoke(this, EventArgs.Empty); SetAppHotkey?.Invoke(item); return; }
         var action = menuEntries[row.Index].Action;
         if (action == LauncherItemAction.EditAliases) { EnterAlias(item); return; }
+        if (action == LauncherItemAction.CopyFile) { await CopyFileFromMenu(row, item); return; }
         if (action == LauncherItemAction.Uninstall && !Confirmed(row)) return;
         try
         {
@@ -1543,6 +1739,15 @@ public sealed partial class LauncherView : UserControl, IPanelView, IPanelOpenin
         catch (Exception e) { MenuFailed(row, e); return; }
         // 从应用列表移除（057）：不收起启动器，回到结果重新搜，这一项就不在了
         if (action is LauncherItemAction.RemoveFromApps or LauncherItemAction.RemoveFromRecent or LauncherItemAction.HideFromSearch) { menuItem = null; Disarm(); _ = Refresh(Input.Text); return; }
+        CloseRequested?.Invoke(this, EventArgs.Empty);
+    }
+
+    // 操作列表里的「复制文件」：失败原因写在这一行上，成功收起启动器
+    async Task CopyFileFromMenu(LauncherRow row, LauncherItem item)
+    {
+        try { await output.CopyFilesAsync([FilePath(item)], CancellationToken.None); }
+        catch (Exception e) { MenuFailed(row, e); return; }
+        menuItem = null;
         CloseRequested?.Invoke(this, EventArgs.Empty);
     }
 

@@ -19,7 +19,7 @@ internal sealed class ClipboardCapture(IClipboardCapturePlatform platform,Func<C
     ClipboardLog log,Action<ClipboardContent> captured,Func<Action,Task> run,
     Func<int,CancellationToken,Task>? delay=null,Action? failed=null)
 {
-    internal static readonly int[] Delays=[50,150,400,1000];
+    internal static readonly int[] Delays=NativeClip.OpenRetryDelays;
     public async Task Capture(uint sequence,CancellationToken token,bool suppressed=false)
     {
         string program="";

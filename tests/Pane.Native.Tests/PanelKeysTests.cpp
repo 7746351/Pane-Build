@@ -67,6 +67,21 @@ void unit(){
    }
   }
  }
+ {
+  PanelKeys panel;
+  PaneChord chords[]={{PanelSend,2,VK_F2},{PanelWords,1,VK_F3}};
+  panel.bind(chords,2);panel.begin(PanelMode::Clipboard,held);
+  check(!panel.feed({VK_F2,0,true},{false,true},0).swallow,"rebound send disabled");
+  check(!panel.feed({VK_F3,0,true},{true},0).swallow,"rebound words disabled");
+  panel.wordsEnabled=true;
+  check(panel.feed({VK_F3,0,true},{true},0).action==PanelWords,"rebound words enabled");
+  panel.begin(PanelMode::ClipboardWithSend,held);
+  check(panel.feed({VK_F2,0,true},{false,true,false,false,1},0).action==PanelSend,"rebound send enabled");
+  panel.end();
+  check(panel.feed({VK_F2,0,false},{},0).swallow&&panel.feed({VK_LMENU,0,false},{},0).mask,"rebound alt masks and consumes release");
+  panel.begin(PanelMode::SuperGrid,held);
+  check(!panel.feed({VK_F2,0,true},{false,true},0).swallow,"super grid ignores custom table");
+ }
  struct Row {unsigned vk;PanelModifiers mods;PanelAction action;};
  const Row rows[]={
   {0x26,{},PanelUp},{0x28,{},PanelDown},{13,{},PanelEnter},{13,{false,false,false,true},PanelShiftEnter},
@@ -74,7 +89,7 @@ void unit(){
   {0x41,{},PanelType},{0x41,{false,false,false,true},PanelType},
   {0x26,{false,false,false,true},PanelNone},{0x28,{true},PanelNone},{13,{false,true},PanelNone},
   {0x33,{true,true},PanelNone},{0x33,{false,true,true},PanelNone},{0x50,{true,false,false,true},PanelPinPanel},
-  {9,{true},PanelNone},{27,{false,false,true},PanelNone},{0x43,{true},PanelNone},{0x41,{true,true},PanelNone},
+  {9,{true},PanelNextFilter},{9,{true,false,false,true},PanelPrevFilter},{46,{false,false,false,true},PanelDelete},{27,{false,false,true},PanelNone},{0x43,{true},PanelNone},{0x41,{true,true},PanelNone},
   {0x61,{false,true},PanelNone},{8,{},PanelNone},{46,{},PanelNone},{37,{},PanelNone},{39,{},PanelNone},
   {36,{},PanelNone},{35,{},PanelNone},{33,{},PanelNone},{34,{},PanelNone},{0x70,{},PanelNone},{0xA4,{},PanelNone}
  };
@@ -82,7 +97,7 @@ void unit(){
  for(unsigned k:{0x30u,0x39u,0x5Au,0x20u,0x60u,0x69u,0x6Au,0x6Fu,0xBAu,0xC0u,0xDBu,0xDFu,0xE2u})check(PanelKeys::character(k),"character virtual keys");
  for(unsigned vk:{0x26u,0x28u,13u,9u,27u})for(unsigned bits=1;bits<16;bits++){
   PanelModifiers m{(bits&1)!=0,(bits&2)!=0,(bits&4)!=0,(bits&8)!=0};PanelKeys s;s.begin(true,held);
-  auto r=s.feed({vk,0,true},m,0);check(r.swallow==(vk==13&&bits==8),"all forbidden navigation modifiers");
+  auto r=s.feed({vk,0,true},m,0);check(r.swallow==((vk==13&&bits==8)||(vk==9&&(bits==1||bits==9))),"all forbidden navigation modifiers");
  }
  for(unsigned bits=0;bits<16;bits++){
   PanelModifiers m{(bits&1)!=0,(bits&2)!=0,(bits&4)!=0,(bits&8)!=0};
@@ -107,7 +122,7 @@ void unit(){
   PanelKeys disabledWords;disabledWords.begin(true,held);
   check(disabledWords.feed({'B',0,true},m,0).action==(bits==0||bits==8?PanelType:PanelNone),"disabled words passes ctrl B");
   PanelKeys text;text.begin(true,held);check(text.feed({'A',0,true},m,0).action==(bits==0||bits==8?PanelType:PanelNone),"all typing modifiers including AltGr");
-  PanelKeys tab;tab.begin(false,held);check(!tab.feed({9,0,true},m,0).swallow,"disabled tab all modifiers");
+  PanelKeys tab;tab.begin(false,held);check(tab.feed({9,0,true},m,0).swallow==(bits==1||bits==9),"disabled send still routes filter chords");
  }
  {PanelKeys s;s.begin(false,held);check(!s.feed({9,0,true},{},0).swallow,"disabled send passes tab");}
  {PanelKeys s;s.begin(true,held);for(int i=0;i<5;i++)check(s.feed({0x28,0,true},{},0).action==PanelDown,"repeat notification");s.end();check(s.feed({0x28,0,true},{},0).swallow,"repeat after end swallowed");check(s.feed({0x28,0,false},{},0).swallow&&!s.pending(),"release after end swallowed");}
@@ -226,6 +241,27 @@ int main(int argc,char** argv){
   begin();std::vector<double> samples;
   SendMessageW(panelkeys::commandWindow,WM_APP+91,0,reinterpret_cast<LPARAM>(&samples));
   std::sort(samples.begin(),samples.end());log<<"callback mixed samples="<<samples.size()<<" us median="<<samples[samples.size()/2]<<" p99="<<samples[samples.size()*99/100]<<std::endl;PanePanelKeysEnd();pump(5);
+  begin();
+  keys[VK_LSHIFT]=true;
+  check(key(VK_DELETE,true)==1,"default shift delete");
+  PanePanelKeysBind(nullptr,0);
+  check(key(VK_DELETE,false)==1,"clear while held still swallows release");
+  check(key(VK_DELETE,true)==0&&key(VK_DELETE,false)==0,"cleared delete passes through");
+  check(key(VK_RETURN,true)==1&&key(VK_RETURN,false)==1,"unbound shift enter falls back");
+  pump(5);check(lastNotice==pane::PanelEnter,"shift enter reports enter");
+  pane::PaneChord custom[]={{pane::PanelPin,4,VK_F2},{pane::PanelPinToScreen,0,'A'},{pane::PanelMore,0,VK_TAB}};
+  PanePanelKeysBind(custom,3);
+  check(key(VK_F2,true)==1&&key(VK_F2,false)==1,"custom shift f2 pair");
+  pump(5);check(lastNotice==pane::PanelPin,"custom notification");
+  keys[VK_LCONTROL]=true;
+  check(key(VK_F2,true)==0&&key(VK_F2,false)==0,"extra modifier passes through");
+  keys[VK_LSHIFT]=false;
+  check(key('P',true)==0&&key('P',false)==0,"old ctrl p passes through");
+  keys[VK_LCONTROL]=false;
+  check(key('A',true)==1&&key('A',false)==1,"binding takes precedence over type");
+  pump(5);check(lastNotice==pane::PanelPinToScreen&&!panelkeys::state.typing,"no replay for bound character");
+  check(key(VK_TAB,true)==1&&key(VK_TAB,false)==1,"custom tab");
+  pump(5);check(lastNotice==pane::PanelMore,"tab reassigned");
   keys[VK_LWIN]=true;begin();sent.clear();PanePanelKeysDispose();check(sent.size()==2&&sent[0].ki.wVk==0xE8&&sent[1].ki.dwFlags==KEYEVENTF_KEYUP,"dispose masks held Win without releasing it");keys[VK_LWIN]=false;check(!PanePanelKeysInstalled()&&!panelkeys::worker.joinable(),"dispose joins worker");
   log<<"PASS assertions="<<checks<<"; panelkeys=0; worker=0; clipboard=0"<<std::endl;
   if(argc>2){realInput=true;physical=nullptr;begin();INPUT i[2]{};for(auto& v:i){v.type=INPUT_KEYBOARD;v.ki.wVk=VK_F24;}i[1].ki.dwFlags=KEYEVENTF_KEYUP;SetLastError(0);auto n=SendInput(2,i,sizeof(INPUT));log<<"real SendInput sent="<<n<<" error="<<GetLastError()<<std::endl;PanePanelKeysDispose();if(n!=2)return 3;}

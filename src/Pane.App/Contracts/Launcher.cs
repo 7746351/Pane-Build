@@ -30,12 +30,17 @@ public sealed record LauncherItem(
 /// <param name="FileTotal">
 /// 文件一共命中多少个（Everything 的总数，不只是 Items 里给出的几个）。启动器只列前 3 个，
 /// 超过 3 个时显示「在文件窗口里查看全部 N 个」。0 表示不知道，界面就按 Items 里的文件个数算。
+/// 首页（IsHome）时是「最近文件」一共有多少个（PANE-30，任务 178）：多于首页列出的个数时界面加一行「在文件窗口中查看全部最近文件」。
 /// </param>
 /// <remarks>
 /// 2026-10-29 新排法（docs/design.md「启动器排法与二级窗口」）：应用、命令排成格子（最多两行 14 个），
 /// 常用文件 / 文件夹和文件排成列表，算式是卡片；AI 和网页搜索改由界面的「动作行」给出，服务不再返回 AI / 网页两组（返回了界面也忽略）。
 /// </remarks>
-public sealed record LauncherResult(IReadOnlyList<LauncherItem> Items, bool IsHome, int FileTotal = 0);
+/// <param name="Preferred">
+/// 按使用频率排出来的首选项（PANE-22，issue 99，2026-12-01 设计定，任务 173）：同样的输入以前选得最多的那一项的 Id。
+/// 它留在自己原来的组里、排在这一组最前面（原来单独一组「最佳结果」，2026-12-01 取消），界面没有算式时默认选中它。null = 没有。
+/// </param>
+public sealed record LauncherResult(IReadOnlyList<LauncherItem> Items, bool IsHome, int FileTotal = 0, string? Preferred = null);
 
 public interface ILauncherSearch
 {
@@ -64,7 +69,8 @@ public interface ILauncherSearch
 
 /// <summary>
 /// 按应用 id 打开（148，设计加，2026-11-26）：超级面板常用面板用。id 同 <c>LauncherItem.Id</c>（app:…，也就是 <see cref="AppIconInfo.Id"/>）。
-/// 行为同启动器里 Enter 这个应用：记使用次数、在 <c>LauncherSettings.AdminApps</c> 里就提权（146），UAC 点「否」静默。
+/// 行为同启动器里 Enter 这个应用：记使用次数、在 <c>LauncherSettings.AdminApps</c> 里就提权（146），UAC 点「否」静默；
+/// <c>LauncherSettings.SwitchToOpenWindow</c> 开着且应用在任务栏中已有窗口时还原并切换到该窗口（PANE-32，任务 180）。
 /// 索引里找不到这个 id 时抛 <see cref="LauncherActionException"/>（消息给人看，如「找不到这个应用」）。
 /// </summary>
 public interface IAppLauncher
@@ -189,14 +195,18 @@ public static class LauncherGroups
     public const string Timer = "timer";   // 定时关机（058）：「30 分钟后关机」这类说法的结果，排在最前，列表样式
     // 直达（098，issue 52）：输入本身是网址或路径时的「打开网址 / 打开文件夹 / 打开文件」，排在最前（定时之后），列表样式
     public const string Direct = "direct";
-    // 最佳结果（121，issue 69 / 86）：同样的输入以前选过的那一项，最多 1 条，排在最前（直达、定时之后），列表样式；它不再出现在原来的组里
-    public const string Best = "best";
+    // 原来的「最佳结果」组（121，best）2026-12-01 删掉（PANE-22，issue 99，任务 173）：首选项留在原来的组里排第一，用 LauncherResult.Preferred 标出
     // 备忘录（123）：搜到的备忘录，最多 3 条，列表样式，Id 写成 "note:" + 备忘录 id
     public const string Notes = "notes";
+    // 最近文件（PANE-30，issue 96，任务 178）：首页（空输入）在应用图块下方列出的最近打开过的文件和文件夹，列表样式。
+    // 只在 LauncherSettings.HomeRecentFiles 开着时给；来源同 IFileSearch.RecentAsync（Windows 的最近使用记录），
+    // 条目照文件结果的写法（Kind = File / Folder，Id = "file:" + 完整路径，副标题同文件结果），个数 = LauncherSettings.FileRows
+    public const string RecentFiles = "recent-files";
 }
 
 /// <summary>
-/// 搜索记忆（121，issue 69 / 86，2026-11-25 设计定）：记住「输入什么、选了哪个」，SearchAsync 据此给出 <see cref="LauncherGroups.Best"/>。
+/// 搜索记忆（121，issue 69 / 86，2026-11-25 设计定）：记住「输入什么、选了哪个」，SearchAsync 据此把选过的排在各自组的最前面，
+/// 选得最多的那一项写进 <see cref="LauncherResult.Preferred"/>（2026-12-01 起，PANE-22，任务 173；原来是单独的「最佳结果」组）。
 /// 只存本机（不同步、不进数据导出）；<c>LauncherSettings.LearnSelections</c> 关掉时不记也不用。
 /// 设置 → 启动器的「清空」调 <see cref="Clear"/>；条目「从最近使用中移除」「不在搜索中显示」时服务自己删掉这一项的记录。
 /// </summary>
@@ -231,7 +241,12 @@ public interface ISearchMemory
 /// RemoveFromApps（057，issue 19）：只给单独添加的便携程序和记住的程序，从 LauncherSettings.Portable 里去掉（不删文件），之后重建索引；
 /// 文件夹扫描出来的、安装的软件都不给。
 /// </summary>
-public enum LauncherItemAction { RunAsAdmin, OpenLocation, CopyPath, Properties, Uninstall, RemoveFromApps, EditAliases, RemoveFromRecent, HideFromSearch }
+public enum LauncherItemAction { NewWindow, RunAsAdmin, OpenLocation, CopyFile, CopyPath, Properties, Uninstall, RemoveFromApps, EditAliases, RemoveFromRecent, HideFromSearch }
+// NewWindow（设计加，2026-12-02，PANE-32，issue 106，任务 180）：「打开新窗口」。只给应用（LauncherItemKind.App），
+// 且只在 LauncherSettings.SwitchToOpenWindow 开着、这个应用在任务栏中已有窗口时给（关着时「打开」本来就是新开，不重复）；
+// RunAsync 照原来的「打开」启动一个新的（不找已有窗口），同样记使用次数、记搜索记忆，在 AdminApps 里就提权。界面把它排在「打开」正下方。
+// CopyFile（设计加，2026-12-02，PANE-31，issue 105，任务 179）：「复制文件 / 复制文件夹」。界面自己给文件、文件夹行加上（排在 CopyPath 前面）、
+// 自己执行（ISelectionActions.CopyFilesAsync），服务的 GetActionsAsync 不用给，RunAsync 也不会收到。
 // EditAliases 由界面打开编辑，不传给 RunAsync；仅对已索引应用提供。
 // RemoveFromRecent（设计加，2026-11-09，用户要求）：「从最近使用中移除」。只对有使用记录的应用提供（首页「最近使用」里的、搜索里用过的都算）；
 // RunAsync 删掉这个应用的使用记录（次数和最近使用时间），它就不再出现在「最近使用」里，搜索排序也不再因用过而靠前。

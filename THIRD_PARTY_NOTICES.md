@@ -10,6 +10,7 @@ helper. Versions come from the resolved NuGet packages, not the SDK product name
 
 | Component | Version | License and source | Included license / notices (under `ThirdParty/`) |
 | --- | --- | --- | --- |
+| quirc QR decoder | v1.2 | ISC, [upstream source](https://github.com/dlbeer/quirc/tree/v1.2/lib) | [quirc-LICENSE.txt](src/Pane.App/ThirdParty/quirc-LICENSE.txt) |
 | .NET runtime, including runtime code statically linked by NativeAOT into Pane.App, Pane.Setup, Pane.Maintenance and Uninstall Pane | 10.0.15 | MIT and upstream third-party notices; [dotnet/runtime](https://github.com/dotnet/runtime/tree/v10.0.15) | `dotnet-LICENSE.txt`, `dotnet-NOTICES.txt`, `nativeaot-NOTICES.txt` |
 | System.Formats.Nrbf, statically linked by NativeAOT into Pane.App for reading NRBF gesture imports | 10.0.0 | MIT and upstream third-party notices; [dotnet/runtime](https://github.com/dotnet/runtime/tree/v10.0.0), [NuGet](https://www.nuget.org/packages/System.Formats.Nrbf/10.0.0) | `dotnet-LICENSE.txt`, `dotnet-NOTICES.txt` |
 | Visual C++ runtime statically linked with `/MT`, and C++ standard library code in the native modules | MSVC toolset 14.44.35207 (VS 2022 17.14) | Microsoft runtime / Build Tools terms; STL Apache-2.0 WITH LLVM-exception; [Microsoft license directory](https://visualstudio.microsoft.com/license-terms/), [STL](https://github.com/microsoft/STL/tree/vs-2022-17.14) | `VisualStudio-BuildTools-LICENSE.docx`, `VisualCpp-Runtime-LICENSE.docx` (originals; corresponding `.txt` files are text extractions), `MSVC-STL-LICENSE.txt` |
@@ -20,6 +21,9 @@ helper. Versions come from the resolved NuGet packages, not the SDK product name
 | Lucide icons, including Feather-derived icons; selected paths embedded in the application | lucide-static 1.60.0 | ISC / MIT; [Lucide](https://github.com/lucide-icons/lucide) | `Lucide-LICENSE.txt` |
 | Unicode Unihan readings, transformed into the bundled pinyin table | 17.0.0 | Unicode License V3; [Unihan data](https://www.unicode.org/Public/17.0.0/ucd/Unihan.zip) | `Unicode-LICENSE.txt` (also `LauncherData/Unicode-LICENSE.txt`) |
 | MiSans VF, common-character subset in the official installer and portable distribution | 4.003 | Xiaomi MiSans Font Intellectual Property License Agreement, [official source](https://hyperos.mi.com/font/download) | `MiSans-LICENSE.pdf`, `MiSans-NOTICE.txt` |
+
+Pane extends quirc's decoder to retain ECI changes within a single QR code.
+The modified decoder and its header are included with the library sources.
 
 Microsoft.WindowsAppSDK.Base 2.0.4 and the Windows SDK build tools are build-time
 dependencies. They are not separately shipped runtime components. The upstream

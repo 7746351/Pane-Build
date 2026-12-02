@@ -14,12 +14,26 @@ public sealed record TrayMenuState(string? UpdateVersion, IReadOnlyList<string> 
     bool GesturesAvailable, bool GesturesPaused, IReadOnlyList<string> PauseKeys, bool ClipboardAvailable = true,
     bool LauncherAvailable = true, bool RenameAvailable = false,
     bool TimerAvailable = false, string? TimerStatus = null,
-    IReadOnlyList<string>? ScreenshotKeys = null);   // 截图（2026-11-27）：截图能力运行时给热键（如 Ctrl + F1）就列「截图」，null = 不列   // 058：定时关机能力在运行时列出；有定时时 TimerStatus =「23:00 关机 · 还剩 42 分钟」   // 055：停用的能力不列；RenameAvailable = 批量重命名启用、但启动器和超级面板都停用了
+    IReadOnlyList<string>? ScreenshotKeys = null,
+    IReadOnlyList<string>? DelayKeys = null, TrayPins? Pins = null,
+    IReadOnlyList<string>? RecordKeys = null, string? RecordingTime = null);   // 2026-12-02（PANE-29）：RecordKeys 非 null 就列「录屏」（热键没设时是空列表）；RecordingTime 非 null = 正在录制，这一项变成「停止录制」+ 已录时长
+      // 2026-12-02（PANE-26 / 28）：DelayKeys 非 null 就列「延时截图」（热键没设时是空列表）；Pins 非 null 就列「贴图」段   // 截图（2026-11-27）：截图能力运行时给热键（如 Ctrl + F1）就列「截图」，null = 不列   // 058：定时关机能力在运行时列出；有定时时 TimerStatus =「23:00 关机 · 还剩 42 分钟」   // 055：停用的能力不列；RenameAvailable = 批量重命名启用、但启动器和超级面板都停用了
+
+/// <summary>
+/// 托盘「贴图」段（PANE-28）：Count = 现有贴图张数；Hidden = 全部隐藏着；Groups = 用到的分组色（1～6）和这一组是否显示着；
+/// CanManage = 宿主支持隐藏、穿透（不支持时只列恢复和关闭全部）。
+/// </summary>
+public sealed record TrayPins(int Count, bool Hidden, IReadOnlyList<(int Group, bool Shown)> Groups, bool AnyPassThrough, bool CanRestore, bool CanManage);
 
 public sealed partial class TrayMenuView : UserControl, IPanelView
 {
-    /// <summary>选了哪一项：update / launcher / clipboard / screenshot / rename / timer / timer-cancel / settings / pause / exit。菜单先收起，App 再执行。</summary>
+    /// <summary>
+    /// 选了哪一项：update / launcher / clipboard / screenshot / delay-screenshot / rename / timer / timer-cancel / settings / pause / exit，
+    /// 贴图段 pins-toggle / pins-through / pins-restore / pins-close。菜单先收起，App 再执行。
+    /// </summary>
     public event EventHandler<string>? Invoked;
+    /// <summary>点了贴图段的分组色点（菜单不收起，App 切换后重新 Apply）。</summary>
+    public event EventHandler<int>? PinGroupToggled;
     public event EventHandler<Size>? SizeRequested;
     public event EventHandler? CloseRequested;
     public UIElement? DragRegion => null;
@@ -52,6 +66,19 @@ public sealed partial class TrayMenuView : UserControl, IPanelView
         RenameItem.Visibility = state.RenameAvailable ? Visibility.Visible : Visibility.Collapsed;
         ScreenshotItem.Visibility = state.ScreenshotKeys is null ? Visibility.Collapsed : Visibility.Visible;
         Keys(ScreenshotKeys, state.ScreenshotKeys ?? []);
+        DelayItem.Visibility = state.DelayKeys is null ? Visibility.Collapsed : Visibility.Visible;
+        Keys(DelayKeys, state.DelayKeys ?? []);
+        // 录屏（PANE-29）：录制中变成「停止录制 00:12」，图标换成停止
+        bool recording = state.RecordingTime is not null;
+        RecordItem.Visibility = state.RecordKeys is null && !recording ? Visibility.Collapsed : Visibility.Visible;
+        RecordItem.Tag = recording ? "stop-recording" : "record";
+        RecordIcon.Glyph = recording ? "stop" : "video";
+        RecordText.Text = recording ? Strings.Tray_StopRecording : Strings.Screenshot_Record;
+        RecordTime.Text = state.RecordingTime ?? "";
+        RecordTime.Visibility = recording ? Visibility.Visible : Visibility.Collapsed;
+        RecordKeys.Visibility = recording ? Visibility.Collapsed : Visibility.Visible;
+        Keys(RecordKeys, state.RecordKeys ?? []);
+        ApplyPins(state.Pins);
         TimerItem.Visibility = state.TimerAvailable ? Visibility.Visible : Visibility.Collapsed;
         TimerText.Text = state.TimerStatus ?? Strings.Tray_TimerOpen;
         TimerCancelItem.Visibility = state.TimerAvailable && state.TimerStatus is not null ? Visibility.Visible : Visibility.Collapsed;
@@ -76,13 +103,52 @@ public sealed partial class TrayMenuView : UserControl, IPanelView
             foreach (var child in Root.Children)
             {
                 if (child.Visibility != Visibility.Visible) continue;
-                h += child switch { Grid => 34, Border => 11, _ => 26 };
+                h += child switch { Grid => 34, Border => 11, FrameworkElement { Height: > 0 } f => f.Height, _ => 26 };
             }
             return new Size(width, h);
         }
     }
 
     double width = 264;
+
+    void ApplyPins(TrayPins? pins)
+    {
+        bool any = pins is { Count: > 0 };
+        bool section = any || pins is { CanRestore: true };
+        PinsSeparator.Visibility = PinsEndSeparator.Visibility = section ? Visibility.Visible : Visibility.Collapsed;
+        bool manage = any && pins!.CanManage;
+        PinsToggleItem.Visibility = manage ? Visibility.Visible : Visibility.Collapsed;
+        if (manage)
+        {
+            PinsToggleIcon.Glyph = pins!.Hidden ? "eye" : "eye-off";
+            PinsToggleText.Text = pins.Hidden ? Strings.Screenshot_ShowAllPins : Strings.Screenshot_HideAllPins;
+            PinsCount.Text = string.Format(Strings.Tray_PinCount, pins.Count);
+        }
+        PinGroups.Children.Clear();
+        PinGroups.Visibility = manage && pins!.Groups.Count > 0 ? Visibility.Visible : Visibility.Collapsed;
+        if (PinGroups.Visibility == Visibility.Visible)
+            foreach (var (group, shown) in pins!.Groups)
+            {
+                int g = group;
+                // 显示着：实心色点；隐藏着：同色空心圈
+                var dot = new Microsoft.UI.Xaml.Shapes.Ellipse { Width = 12, Height = 12, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center };
+                var brush = Clipboard.TagColors.Dot(g);
+                if (shown) dot.Fill = brush;
+                else { dot.Stroke = brush; dot.StrokeThickness = 1.5; }
+                var button = new Grid { Width = 26, Height = 26, CornerRadius = new CornerRadius(7), Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent), VerticalAlignment = VerticalAlignment.Center };
+                button.Children.Add(dot);
+                var tip = string.Format(Strings.Tray_PinGroupTip, g);
+                ToolTipService.SetToolTip(button, tip);
+                Microsoft.UI.Xaml.Automation.AutomationProperties.SetName(button, tip);
+                button.PointerEntered += (_, _) => button.Background = HoverProto.Background;
+                button.PointerExited += (_, _) => button.Background = new SolidColorBrush(Microsoft.UI.Colors.Transparent);
+                button.Tapped += (_, e) => { e.Handled = true; PinGroupToggled?.Invoke(this, g); };
+                PinGroups.Children.Add(button);
+            }
+        PinsThroughItem.Visibility = manage && pins!.AnyPassThrough ? Visibility.Visible : Visibility.Collapsed;
+        PinsRestoreItem.Visibility = pins is { CanRestore: true } ? Visibility.Visible : Visibility.Collapsed;
+        PinsCloseItem.Visibility = any ? Visibility.Visible : Visibility.Collapsed;
+    }
 
     void Keys(StackPanel target, IReadOnlyList<string> keys)
     {

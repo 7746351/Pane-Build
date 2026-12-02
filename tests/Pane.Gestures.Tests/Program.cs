@@ -38,7 +38,7 @@ static partial class Program
         // 013 只运行纯逻辑测试，禁止真实导入和外部命令执行。
         bool unitOnly=args.Contains("--unit-only");
         string output=args.Length>0&&!unitOnly?args[0]:Path.Combine(AppContext.BaseDirectory,"results");Directory.CreateDirectory(output);
-        Recognizer();Matching();Sessions();Commands();QueueTests();Config(output);Defaults(output);Import(output);ImportCompatibility(output);ImportWG2(output);if(!unitOnly){RealImport(output);HarmlessCommand(output);}
+        Recognizer();Matching();Sessions();Commands();OpenWindowTests(output);QueueTests();Config(output);Defaults(output);Import(output);ImportCompatibility(output);ImportWG2(output);if(!unitOnly){RealImport(output);HarmlessCommand(output);}
         Console.WriteLine($"PASS managed assertions={checks}; realInput=0; clipboard=0; volume=0");
     }
     static GestureDirection[] Recognize(GesturePoint[] points,double dpi=96,bool diagonal=false)
@@ -164,6 +164,7 @@ static partial class Program
         File.WriteAllText(Path.Combine(directory,"gestures.wg2"),"{\"FileVersion\":\"3\",\"Global\":{\"GestureIntents\":["+intents+"]},\"Apps\":{\"fixture.exe\":{\"ExecutablePath\":\"C:\\\\fixture.exe\",\"IsGesturingEnabled\":false,\"GestureIntents\":[]}}}");
         File.WriteAllText(Path.Combine(directory,"config.plist"),"<plist><dict><key>PathTrackerTriggerButton</key><integer>15</integer><key>GestureParserDisableInFullScreenMode</key><false/><key>GestureViewShowPath</key><false/><key>GestureViewFadeOut</key><false/><key>GestureViewShowCommandName</key><false/><key>GestureViewMainPathColor</key><integer>-14165512</integer></dict></plist>");
         var importer=new WGesturesImporter();var preview=importer.Preview(directory)!;Check(preview.Unsupported.Count==2,"script and bad SendKeys reported");var config=importer.Import(preview,true);
+        Check(config.Global.Select(b=>b.Command).OfType<OpenCommand>().ToArray() is [{SwitchToWindow:true},{SwitchToWindow:true}],"一代导入打开命令默认切换");
         Check(config.Global.Count==11&&preview.DisabledAppCount==1,"all command types imported");Check((int)config.Settings.EnabledButtons==15&&!config.Settings.PauseInFullscreen&&!config.Settings.ShowTrail&&!config.Settings.FadeTrail&&!config.Settings.ShowCommandName,"settings imported");
         Check(importer.Import(preview,false).Settings.TrailColors[GestureButton.Right]=="#5874c9","optional palette");Roundtrip(config,Path.Combine(output,"fixture-roundtrip.json"));
     }
@@ -190,7 +191,7 @@ static partial class Program
     }
 }
 
-sealed class Fake : ISystemOperations
+sealed class Fake : ISystemOperations, IProgramWindowOperations
 {
     public List<string> Log=[];public HashSet<ushort> Held=[];public ushort ThrowKey;public int TabDelay;public IReadOnlyDictionary<string,string>? Variables;
     public void Clear(){Log.Clear();Held.Clear();ThrowKey=0;}
@@ -203,6 +204,10 @@ sealed class Fake : ISystemOperations
     public string? ExplorerFolder(GestureTarget target)=>@"C:\fixture";
     public void Run(string command,bool showWindow,string directory,IReadOnlyDictionary<string,string> variables){Log.Add($"run:{command}:{showWindow}:{directory}");Variables=variables;}
     public void Window(GestureTarget target,WindowAction action)=>Log.Add("window:"+action);
+    internal string? LinkTarget;
+    internal bool HasWindow;
+    public string? ResolveLink(string target){Log.Add("resolve:"+target);return LinkTarget;}
+    public bool TrySwitch(string identity,bool packaged){Log.Add($"switch:{identity}:{packaged}");return HasWindow;}
     public void Open(string target)=>Log.Add("open:"+target);
     public void Pause()=>Log.Add("pause");
 }

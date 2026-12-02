@@ -42,6 +42,7 @@ public sealed partial class SettingsView
         if (winv != null) call.AddRange(WinVRows(winv));
         Group(Strings.Settings_Clipboard_Activation, call.ToArray());
         RenderClipboardLook(c);   // 2026-11-23：按键提示、面板高度
+        RenderClipboardKeys(c);   // 2026-12-01（PANE-24）：面板快捷键
 
         // 三种类型至少留一种（设置模型要求）：只剩一种时点它不响应，说明里写清楚
         int kinds = (c.RecordText ? 1 : 0) + (c.RecordImages ? 1 : 0) + (c.RecordFiles ? 1 : 0);

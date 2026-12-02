@@ -14,6 +14,11 @@ internal static class ShellHotkeyBindings
         uint b=enabled&&clipboard.IsValidDoubleTap?clipboard.VirtualKey:0u;
         return (a,b==a?0:b);
     }
+    // 代替开始菜单（2026-11-28）：1 = 单按 Win，2 = 开始按钮；录热键时暂停，启动器停用时不挂
+    internal static int StartKeyFlags(bool on,bool suspended,bool launcherEnabled)=>on&&!suspended&&launcherEnabled?3:0;
+    // 只用开始键时，键盘钩子挂上后才停用原热键。
+    internal static bool LauncherHotkeyOn(bool launcherEnabled,bool startKey,bool startOnly,bool startKeyActive=true)
+        =>launcherEnabled&&!(startKey&&startOnly&&startKeyActive);
     internal static bool KeepClipboardHotkey(bool enabled,bool suspended,bool keepHotkeyWithWinV,bool winVRegistered)
         =>enabled&&!suspended&&(keepHotkeyWithWinV||!winVRegistered);
     internal static Hotkey ParseOverride(string text)
@@ -28,12 +33,14 @@ internal static class ShellHotkeyBindings
     }
     internal static bool Rebind(List<int> registered,Action<int> unregister,Action<int,string,Hotkey> register,
         Hotkey launcher,Hotkey clipboard,bool enabled,bool suspended,bool launcherEnabled=true,
-        bool keepHotkeyWithWinV=true,Func<bool>? registerWinV=null,Hotkey? words=null,bool wordsEnabled=false,Hotkey? memo=null)
+        bool keepHotkeyWithWinV=true,Func<bool>? registerWinV=null,Hotkey? words=null,bool wordsEnabled=false,Hotkey? memo=null,
+        Func<bool,bool>? launcherFallback=null)
     {
         foreach(int id in registered)unregister(id);
         registered.Clear();
         bool active=registerWinV?.Invoke()??false;
         if(suspended)return active;
+        if(launcherFallback!=null)launcherEnabled=launcherFallback(active);
         if(launcherEnabled&&!launcher.IsValidDoubleTap)register(1,"launcher",launcher);
         if(KeepClipboardHotkey(enabled,suspended,keepHotkeyWithWinV,active)&&!clipboard.IsValidDoubleTap
             &&!(active&&clipboard==new Hotkey(KeyModifiers.Win,86)))register(2,"clipboard",clipboard);

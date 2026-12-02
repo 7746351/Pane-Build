@@ -6,6 +6,8 @@ using Pane.Localization;
 // 为对话框选（2026-11-25，任务 125，docs/design.md「文件搜索的相关度、对话框搜索「查看全部」」）：从对话框搜索的「查看全部」进来时，
 // 头部标出是哪个对话框，结果按对话框的文件类型筛选（「选择文件夹」只要文件夹），Enter / 双击 / 预览按钮照对话框搜索条的规则让对话框跳过去。
 // 打开、打开所在文件夹、为对话框选了一项都记进搜索记忆（ISearchMemory.RecordFile）。
+// 未输入时列出最近打开过的文件（PANE-30，IFileSearch.RecentAsync，按打开时间排，不能换排序）；为对话框选时照旧只出提示。
+// 复制文件（PANE-31）：预览栏「复制文件 / 复制文件夹」、Ctrl+C（输入框没有选中文字时），按文件写进剪贴板、进剪贴板历史。
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
@@ -40,6 +42,9 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
     // 120：关键词是完整文件夹路径时，第一行是这个文件夹本身，底部数量只算它里面的（Total 多算了这一行）
     bool listingFolder;
     bool loading, topmost;
+    // 最近文件（PANE-30）：输入为空、不是为对话框选时列最近打开过的文件，最多 100 个
+    bool recentMode;
+    const int RecentMax = 100;
     string? focusPath;
     CancellationTokenSource? pending, previewPending;
     // 为对话框选：目标对话框、「打开」里 Enter 是不是直接打开（设置 FolderJumpSettings.OpenOnEnter）
@@ -113,7 +118,7 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
     {
         OnHidden();
         Icons.Ready -= OnIconReady;
-        debounce.Dispose(); previewDebounce.Dispose(); thumbFade.Dispose();
+        debounce.Dispose(); previewDebounce.Dispose(); thumbFade.Dispose(); flashTimer?.Dispose();
         listHighlight.Dispose(); railHighlight.Dispose(); railHover.Dispose();
     }
 
@@ -190,6 +195,7 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
     void UpdateActions()
     {
         var acts = DialogActions(Current?.Hit);
+        if (!ReferenceEquals(flashing, CopyFileButton)) CopyFileButton.Content = CopyFileLabel;
         if (dialog is null || acts.Length == 0)
         {
             PrimaryButton.Content = Strings.Common_Open;
@@ -245,6 +251,8 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
         selected = -1;
         total = 0;
         listingFolder = false;
+        if (q.Length == 0 && search is not null && dialog is null) { await ShowRecent(cts); return; }
+        SetRecentMode(false);
         if (q.Length == 0 || search is null)
         {
             foreach (var c in categories) c.SetCount(null);
@@ -272,6 +280,34 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
         Select(Math.Max(0, focus));
         if (rows.Count == 0) ShowEmpty(string.Format(Strings.Files_NotFound, (object?)(q)));
         else Empty.Visibility = Visibility.Collapsed;
+    }
+
+    async Task ShowRecent(CancellationTokenSource cts)
+    {
+        SetRecentMode(true);
+        FilePage page;
+        try { page = await search!.RecentAsync(category, RecentMax, cts.Token); }
+        catch (OperationCanceledException) { return; }
+        catch (Exception) { page = new([], 0, null); }   // 读不到就当没有记录
+        if (cts != pending || cts.IsCancellationRequested) return;
+        total = page.Total;
+        foreach (var c in categories) c.SetCount(page.Counts is { } counts ? counts.GetValueOrDefault(c.Category) : null);
+        countsQuery = null;
+        Append(page.Items);
+        Bind();
+        int focus = focusPath is { } p ? rows.FindIndex(r => string.Equals(r.Hit.Path, p, StringComparison.OrdinalIgnoreCase)) : -1;
+        focusPath = null;
+        Select(Math.Max(0, focus));
+        if (rows.Count == 0) ShowEmpty(Strings.Files_RecentEmpty);
+        else Empty.Visibility = Visibility.Collapsed;
+    }
+
+    // 最近文件按打开时间排，排序按钮写「按打开时间」、不能点；回到搜索时恢复
+    void SetRecentMode(bool on)
+    {
+        recentMode = on;
+        SortButton.IsEnabled = !on;
+        SortText.Text = on ? Strings.Files_SortOpened : sort == FileSort.Relevance ? Strings.Files_SortRelevance : Strings.Files_SortModified;
     }
 
     // 分类数量服务在后台算（第一页先给 null，021），没有「算完了」的通知：每 100ms 用同一关键词再要一次（只要 1 条，读它的缓存），最多约 2.5 秒
@@ -336,7 +372,7 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
         // 下次搜索先清空 rows 再等结果，这期间一滚动 / 重新排版，它就按旧长度取行，越界崩溃（打字快、输入法改词时常见）
         List.ItemsSource = rows.ToList();
         ListScroller.ChangeView(null, 0, null, true);
-        TotalText.Text = rows.Count == 0 ? "" : string.Format(Strings.Files_Count, (object?)(listingFolder ? total - 1 : total));
+        TotalText.Text = rows.Count == 0 ? "" : string.Format(recentMode ? Strings.Files_RecentCount : Strings.Files_Count, (object?)(listingFolder ? total - 1 : total));
         DispatcherQueue.TryEnqueue(Microsoft.UI.Dispatching.DispatcherQueuePriority.Low, UpdateThumb);
     }
 
@@ -416,6 +452,7 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
 
     void OnSort(object sender, RoutedEventArgs e)
     {
+        if (recentMode) return;
         sort = sort == FileSort.Relevance ? FileSort.Modified : FileSort.Relevance;
         SortText.Text = sort == FileSort.Relevance ? Strings.Files_SortRelevance : Strings.Files_SortModified;
         _ = Search();
@@ -537,7 +574,35 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
 
     void OnOpenSelected(object sender, RoutedEventArgs e) { if (dialog is not null) Pick(DialogActions(Current?.Hit) is { Length: > 0 } a ? a[0].How : How.Enter); else _ = Run(search!.OpenAsync, Strings.Common_Open); }
     void OnRevealSelected(object sender, RoutedEventArgs e) { if (dialog is not null) { if (DialogActions(Current?.Hit) is { Length: > 1 } a) Pick(a[1].How); } else _ = Run(search!.RevealAsync, Strings.Common_OpenContainingFolder); }
-    void OnCopyPath(object sender, RoutedEventArgs e) { if (Current is { } row) _ = output.CopyAsync(row.Hit.Path, CancellationToken.None); }
+    void OnCopyPath(object sender, RoutedEventArgs e) { if (Current is { } row) _ = Copy(CopyPathButton, Strings.Common_CopyPath, () => output.CopyAsync(row.Hit.Path, CancellationToken.None)); }
+    void OnCopyFile(object sender, RoutedEventArgs e) { if (Current is { } row) _ = CopyFile(row); }
+    string CopyFileLabel => Current?.Hit.Category == FileCategory.Folder ? Strings.Common_CopyFolder : Strings.Common_CopyFile;
+    Task CopyFile(FileRow row) => Copy(CopyFileButton, row.Hit.Category == FileCategory.Folder ? Strings.Common_CopyFolder : Strings.Common_CopyFile,
+        () => output.CopyFilesAsync([row.Hit.Path], CancellationToken.None));
+
+    // 复制（PANE-31）：成功后按钮文字换成「已复制」1.5 秒（宽度不变，不跳动）；失败在屏幕中间提示原因
+    Button? flashing;
+    DispatcherQueueTimerHolder? flashTimer;
+    async Task Copy(Button button, string what, Func<Task> copy)
+    {
+        try { await copy(); }
+        catch (Exception ex) { ((App)Application.Current).ReportFailure(what, ex); return; }
+        if (flashing is { } previous && !ReferenceEquals(previous, button)) EndFlash();
+        flashing = button;
+        button.MinWidth = button.ActualWidth;
+        button.Content = Strings.Common_Copied;
+        flashTimer ??= new DispatcherQueueTimerHolder(DispatcherQueue, TimeSpan.FromMilliseconds(1500), EndFlash);
+        flashTimer.Restart();
+    }
+
+    void EndFlash()
+    {
+        flashTimer?.Stop();
+        if (flashing is not { } b) return;
+        flashing = null;
+        b.MinWidth = 0;
+        b.Content = ReferenceEquals(b, CopyFileButton) ? CopyFileLabel : Strings.Common_CopyPath;
+    }
 
     void OnListTapped(object sender, TappedRoutedEventArgs e)
     {
@@ -637,6 +702,8 @@ public sealed partial class FilesView : UserControl, ISecondaryView, IDisposable
                 Input.Focus(FocusState.Programmatic);
                 break;
             case VirtualKey.W when ctrl: CloseRequested?.Invoke(this, EventArgs.Empty); break;
+            // 复制文件（PANE-31）：输入框里选中了文字时照常复制文字
+            case VirtualKey.C when ctrl && !shift && Input.SelectionLength == 0 && Current is { } current: _ = CopyFile(current); break;
             default: return;
         }
         e.Handled = true;

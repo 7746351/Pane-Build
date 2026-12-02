@@ -34,15 +34,14 @@ static partial class Program
         Check(bindings.State(first.AppId)==AppHotkeyState.Occupied&&bindings.State(second.AppId)==AppHotkeyState.Occupied&&bindings.State("missing")==AppHotkeyState.AppMissing,"冲突与缺失");
         Bind(true,false,first with{Hotkey=new(KeyModifiers.None,162){DoubleTap=true}});
         Check(registered.Keys.SequenceEqual([1])&&bindings.State(first.AppId)==AppHotkeyState.Off,"双击停用");
-        List<string> actions=[];
-        nint foreground=0;
-        Task Press(List<nint> windows)=>AppHotkeyWindows.SwitchOrLaunch(windows,foreground,w=>w==1,
-            w=>actions.Add("restore"),w=>{foreground=w;actions.Add("activate"+w);},()=>{actions.Add("launch");return Task.CompletedTask;});
-        await Press([]);await Press([1]);
-        Check(actions.SequenceEqual(["launch","restore","activate1"]),"启动、还原和激活");
-        actions.Clear();
-        await Press([1,3,2]);await Press([2,1,3]);await Press([3,2,1]);
-        Check(actions.SequenceEqual(["activate2","activate3","restore","activate1"]),"三窗轮换");
+        var windows = new WindowFixture180 { MinimizedWindow = 1 };
+        int launches = 0;
+        void Press(List<nint> handles) { if (!windows.TrySwitch(handles)) launches++; }
+        Press([]); Press([1]);
+        Check(launches == 1 && windows.Restored.SequenceEqual([1]) && windows.Activated.SequenceEqual([1]), "启动、还原和激活");
+        Press([1,3,2]); Press([2,1,3]); Press([3,2,1]);
+        Check(launches == 1 && windows.Activated.SequenceEqual([1,2,3,1]) && windows.Restored.SequenceEqual([1,1]), "三窗轮换");
+        await Task.CompletedTask;
     }
 
 #if PANE_HIDDEN_DESKTOP
@@ -68,7 +67,9 @@ static partial class Program
         int launches=0;
         Task Launch(){launches++;return new WindowsLauncherExecutor(_=>{}).OpenAsync(exe,false,default);}
         try{
-            await AppHotkeyWindows.OpenAsync(app,Launch);
+            var windows = new Pane.Gestures.AppWindows();
+            Task Press() => windows.TrySwitch(windows.Find(app.Target!, false)) ? Task.CompletedTask : Launch();
+            await Press();
             var timer=Stopwatch.StartNew();
             while(!File.Exists(exe+".ready")&&timer.ElapsedMilliseconds<8000)await Task.Delay(30);
             nint window=(nint)long.Parse(File.ReadAllText(exe+".ready"));
@@ -78,7 +79,7 @@ static partial class Program
             SetWindowPos(witness,-2,0,0,0,0,0x13);
             SetWindowPos(witness,0,0,0,0,0,0x13);
             Check(witness!=0&&Above(witness,window),"测试窗口初始在后");
-            AppHotkeyWindows.OpenAsync(app,Launch).GetAwaiter().GetResult();
+            Press().GetAwaiter().GetResult();
             timer.Restart();
             while((IsIconic(window)||!Above(window,witness))&&timer.ElapsedMilliseconds<3000){
                 while(PeekMessageW(out var message,0,0,0,1))DispatchMessageW(ref message);

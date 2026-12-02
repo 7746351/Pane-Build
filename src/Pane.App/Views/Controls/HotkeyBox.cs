@@ -1,6 +1,7 @@
 using Pane.Localization;
 // 热键录入（原型 .hotkey）：显示成一串键帽；点一下进入录入（焦点光环），按下组合键即保存，Esc 取消；
 // 必须带修饰键；Win+V 在没打开「替换 Win+V」时不能选。
+// 悬停时底色加深一层（issue 102：框看不出能点，用户以为自动配的键改不了），同原型 pane-hotkey:hover。
 // AllowDoubleTap（054）：干净地连按两下同一个修饰键就录成双击（左右区分），显示成「左 Ctrl」键帽后跟「×2」。
 using Microsoft.UI.Input;
 using Microsoft.UI.Xaml;
@@ -16,6 +17,7 @@ namespace Pane.Views.Controls;
 public sealed partial class HotkeyBox : UserControl
 {
     readonly Border box;
+    readonly Border hoverLayer;   // 垫在框下面的同色一层：悬停时显出来，透明底叠两层就是加深
     readonly StackPanel keys = new() { Orientation = Orientation.Horizontal, Spacing = 4, VerticalAlignment = VerticalAlignment.Center };
     readonly TextBlock labelProto;
     readonly Border kbdProto;
@@ -31,8 +33,12 @@ public sealed partial class HotkeyBox : UserControl
         IsTabStop = true; UseSystemFocusVisuals = false;
         var radius = ((CornerRadius)Application.Current.Resources["PaneRadiusControl"]).TopLeft;
         box = new Border { MinWidth = 120, Height = PaneTokens.ControlMd, Padding = new Thickness(10, 0, 10, 0), CornerRadius = new CornerRadius(radius), Background = fill, BorderBrush = stroke, BorderThickness = new Thickness(1), Child = keys };
-        Content = box;
+        hoverLayer = new Border { CornerRadius = box.CornerRadius, Background = fill, Opacity = 0, IsHitTestVisible = false };
+        Content = new Grid { Children = { hoverLayer, box } };
         Show();
+        PointerEntered += (_, _) => hoverLayer.Opacity = 1;
+        PointerExited += (_, _) => hoverLayer.Opacity = 0;
+        PointerCanceled += (_, _) => hoverLayer.Opacity = 0;
         Tapped += (_, _) => { if (!recording) Start(); };
         KeyDown += OnKeyDown;
         KeyUp += OnKeyUp;
@@ -51,6 +57,9 @@ public sealed partial class HotkeyBox : UserControl
     public event EventHandler<Hotkey>? Changed;
     /// <summary>进入 / 退出录入。宿主据此暂停全局热键，否则按下正在注册的组合键会被系统先拿走。</summary>
     public event EventHandler<bool>? RecordingChanged;
+
+    /// <summary>直接进入录入（刚添加的应用快捷键：框一出现就等着按新组合键）。已在录入时不动。</summary>
+    public void Record() { if (!recording) Start(); }
 
     void Start()
     {

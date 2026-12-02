@@ -14,6 +14,11 @@ internal static partial class Program
         {
             var store = new SettingsStore(root.FullName, Defaults());
             store.Load();
+            var localStart = store.Current with { Launcher = store.Current.Launcher with { StartKey = true, StartOnly = true } };
+            var outgoing = SyncData.Leaves(localStart);
+            var incoming = SyncData.Apply(localStart, new JsonObject { ["Launcher.StartKey"] = false, ["Launcher.StartOnly"] = false });
+            Check(!outgoing.ContainsKey("Launcher.StartKey") && !outgoing.ContainsKey("Launcher.StartOnly") &&
+                incoming.Launcher.StartKey && incoming.Launcher.StartOnly, "开始菜单替换和配套热键开关只在本机生效");
             static bool AllOn(LauncherSettings l) =>
                 l.RememberWebSearches && l.RememberOpenedPrograms && l.SearchSystemSettings && l.LearnSelections;
             Check(AllOn(store.Current.Launcher) && store.Current.LauncherSwitchesRestored, "全新安装");
@@ -30,6 +35,7 @@ internal static partial class Program
                 disk.LauncherSwitchesRestoredAt > 0, "四个显式关闭的开关已恢复并写回");
             await using var account = new AccountService(root.FullName, "1", new Fake());
             await using var sync = new SyncService(store, account);
+            await sync.DictionaryFields173(Check);
             Check(await sync.RestoredSwitchWins153(), "首次同步采用恢复时间，后续较新的关闭仍生效");
             store.Save(disk with { Launcher = disk.Launcher with { LearnSelections = false } });
             store.Load();
@@ -85,6 +91,50 @@ namespace Pane.Services.Cloud
     internal sealed partial class SyncService
     {
         // 走真实的采集、解密和按字段合并路径，远端只提供合成记录。
+        internal async Task DictionaryFields173(Action<bool,string> check)
+        {
+            byte[] key = new byte[32];
+            var options = new Pane.Contracts.SyncOptions(Usage:false, Notes:false);
+            var journal = new SyncJournal();
+            Capture(journal,key,"local",options);
+            check(!journal.Records.ContainsKey(SyncCrypto.Id(key,"settings","Clipboard.Keys.edit")) &&
+                !journal.Records.ContainsKey(SyncCrypto.Id(key,"settings","Launcher.Sections.notes")),"首次同步不上传未覆盖的字典项");
+            store.Update(s => s with {
+                Launcher=s.Launcher with { Sections=new() { ["files"]=LauncherSectionMode.Hidden } },
+                Clipboard=s.Clipboard with { Keys=new() { ["pin"]=null } }
+            });
+            Capture(journal,key,"local",options);
+            var patch = new JsonObject();
+            long seq=0;
+            async Task Remote(string path, JsonNode? val)
+            {
+                string id=SyncCrypto.Id(key,"settings",path);
+                var body=new JsonObject { ["v"]=1, ["k"]=path, ["val"]=val?.DeepClone(), ["at"]=long.MaxValue-10+seq };
+                var wire=new JsonObject { ["id"]=id, ["c"]="settings", ["seq"]=++seq, ["dev"]="remote",
+                    ["data"]=SyncCrypto.Encrypt(key,"settings",id,body.ToJsonString()) };
+                await Receive(journal,wire,key,"local",options,patch,default);
+            }
+            var hotkey = new Hotkey(KeyModifiers.Shift,0x71);
+            await Remote("Launcher.Sections.notes","Collapsed");
+            await Remote("Clipboard.Keys.edit",JsonSerializer.SerializeToNode(hotkey,SettingsJson.Default.Hotkey));
+            Apply(journal,patch,options,"");
+            check(store.Current.Launcher.Sections is {Count:2} sections && sections["notes"]==LauncherSectionMode.Collapsed &&
+                sections["files"]==LauncherSectionMode.Hidden,"不同设备的板块改动并存");
+            check(store.Current.Clipboard.Keys is {Count:2} keys && keys["pin"]==null && keys["edit"]==hotkey,
+                "按动作合并，清除与完整组合键并存");
+            store.Update(s=>s with { Clipboard=s.Clipboard with { Keys=new() { ["edit"]=hotkey } } });
+            Capture(journal,key,"local",options);
+            check(JsonNode.DeepEquals(journal.Records[SyncCrypto.Id(key,"settings","Clipboard.Keys.pin")].Body?["val"],
+                JsonSerializer.SerializeToNode(ClipKeyActions.Default("pin"),SettingsJson.Default.Hotkey)),
+                "恢复默认会覆盖其他设备曾收到的清除记录");
+            patch.Clear();
+            await Remote("Launcher.Sections.files","Shown");
+            await Remote("Clipboard.Keys.edit",JsonSerializer.SerializeToNode(ClipKeyActions.Default("edit"),SettingsJson.Default.Hotkey));
+            Apply(journal,patch,options,"");
+            check(!store.Current.Launcher.Sections.ContainsKey("files") && !store.Current.Clipboard.Keys.ContainsKey("edit") &&
+                store.Current.Clipboard.Keys.Count==0,"恢复默认删除本机字典的覆盖项");
+        }
+
         internal async Task<bool> RestoredSwitchWins153()
         {
             const string path = "Launcher.LearnSelections";

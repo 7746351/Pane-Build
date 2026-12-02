@@ -129,26 +129,44 @@ internal sealed class ShellHost : IDisposable, Pane.Services.WinV.IWinVHotkey
         bool wordsEnabled=settings.Modules?.GetValueOrDefault("words",true)??true;
         var memo = (settings.Modules?.GetValueOrDefault("memo",true) ?? true) ? settings.Memo.Hotkey : null;
         registeredChords.Clear();
-        bool active=ShellHotkeyBindings.Rebind(registered,id=>Native.UnregisterHotKey(shellWindow,id),Register,a,b,settings.Modules?.GetValueOrDefault("clipboard",settings.Clipboard.Enabled)??settings.Clipboard.Enabled,suspended,settings.Modules?.GetValueOrDefault("launcher",true)??true,settings.Clipboard.KeepHotkeyWithWinV,ApplyWinV,words,wordsEnabled,memo);
-        AppBindings.Bind(settings.Launcher.AppHotkeys,!suspended&&(settings.Modules?.GetValueOrDefault("launcher",true)??true),AppExists,(id,key)=>!registeredChords.Contains(key)&&RegisterChord(id,key,out _));
+        bool launcherOn=settings.Modules?.GetValueOrDefault("launcher",true)??true;
+        bool clipboardOn=settings.Modules?.GetValueOrDefault("clipboard",settings.Clipboard.Enabled)??settings.Clipboard.Enabled;
+        bool hotkeysSuspended=suspended;
+        int startKey=ShellHotkeyBindings.StartKeyFlags(settings.Launcher.StartKey,hotkeysSuspended,launcherOn);
+        bool startOnly=startKey!=0&&settings.Launcher.StartOnly;
+        bool launcherHotkey=ShellHotkeyBindings.LauncherHotkeyOn(launcherOn,settings.Launcher.StartKey,settings.Launcher.StartOnly);
+        bool active=ShellHotkeyBindings.Rebind(registered,id=>Native.UnregisterHotKey(shellWindow,id),Register,a,b,clipboardOn,hotkeysSuspended,launcherHotkey,settings.Clipboard.KeepHotkeyWithWinV,ApplyWinV,words,wordsEnabled,memo,startOnly?LauncherFallback:null);
+        AppBindings.Bind(settings.Launcher.AppHotkeys,!hotkeysSuspended&&launcherOn,AppExists,(id,key)=>!registeredChords.Contains(key)&&RegisterChord(id,key,out _));
         OriginalClipboardHotkeySuppressed=active&&!settings.Clipboard.KeepHotkeyWithWinV;
-        var keys=ShellHotkeyBindings.DoubleTapKeys(a,b,!OriginalClipboardHotkeySuppressed&&(settings.Modules?.GetValueOrDefault("clipboard",settings.Clipboard.Enabled)??settings.Clipboard.Enabled),suspended,settings.Modules?.GetValueOrDefault("launcher",true)??true);
-        uint wordsKey=wordsEnabled&&!suspended&&words?.IsValidDoubleTap==true?words.VirtualKey:0u;
-        if(wordsKey!=0&&(wordsKey==keys.Launcher||wordsKey==keys.Clipboard)){RegistrationResult("words",words!,false,1409);wordsKey=0;}
-        uint memoKey=!suspended && memo?.IsValidDoubleTap==true ? memo.VirtualKey : 0u;
-        if(memoKey!=0 && (memoKey==keys.Launcher || memoKey==keys.Clipboard || memoKey==wordsKey)){RegistrationResult("memo",memo!,false,1409);memoKey=0;}
-        if(keys.Launcher!=0||keys.Clipboard!=0||wordsKey!=0||memoKey!=0){
-            int code=PaneKeyboardStart(shellWindow,0x8005,keyboardGeneration,keys.Launcher,keys.Clipboard,wordsKey,memoKey,settings.General.DoubleTapPauseInFullscreen?1:0);
-            keyboardStarted=code==0;
-            if(code!=0){if(keys.Launcher!=0)RegistrationResult("launcher",a,false,code);if(keys.Clipboard!=0)RegistrationResult("clipboard",b,false,code);}
-            if(memoKey!=0)RegistrationResult("memo",memo!,code==0,code);
-            if(wordsKey!=0)RegistrationResult("words",words!,code==0,code);
-        }
+        if(!startOnly)StartKeyboardHook(active);
         lock(diagnostics){diagnostics.RemoveAll(d=>d.StartsWith("keyhook="));diagnostics.Add($"keyhook={(KeyboardHookActive?1:0)}");}
         WinVRegistrationChanged?.Invoke(active);
         if(settings.General.ShowTrayIcon){if(retryTimer==0)TryTray();}
         else{CancelTrayRetry();retryIndex=0;}
         if(!settings.General.ShowTrayIcon&&tray){Shell_NotifyIconW(2,ref data);tray=false;}
+
+        // 只用开始键时，先按 Win+V 的实际结果配置双敲，再决定是否需要注册原启动器热键。
+        bool LauncherFallback(bool winVRegistered){
+            int code=StartKeyboardHook(winVRegistered);
+            if(code!=0&&a.IsValidDoubleTap)RegistrationResult("launcher",a,false,code);
+            return ShellHotkeyBindings.LauncherHotkeyOn(launcherOn,settings.Launcher.StartKey,settings.Launcher.StartOnly,startKeyActive:code==0);
+        }
+        int StartKeyboardHook(bool winVRegistered){
+            bool clipboardHotkey=ShellHotkeyBindings.KeepClipboardHotkey(clipboardOn,hotkeysSuspended,settings.Clipboard.KeepHotkeyWithWinV,winVRegistered);
+            var keys=ShellHotkeyBindings.DoubleTapKeys(a,b,clipboardHotkey,hotkeysSuspended,launcherHotkey);
+            uint wordsKey=wordsEnabled&&!hotkeysSuspended&&words?.IsValidDoubleTap==true?words.VirtualKey:0u;
+            if(wordsKey!=0&&(wordsKey==keys.Launcher||wordsKey==keys.Clipboard)){RegistrationResult("words",words!,false,1409);wordsKey=0;}
+            uint memoKey=!hotkeysSuspended && memo?.IsValidDoubleTap==true ? memo.VirtualKey : 0u;
+            if(memoKey!=0 && (memoKey==keys.Launcher || memoKey==keys.Clipboard || memoKey==wordsKey)){RegistrationResult("memo",memo!,false,1409);memoKey=0;}
+            if(keys.Launcher==0&&keys.Clipboard==0&&wordsKey==0&&memoKey==0&&startKey==0)return 0;
+            int code=PaneKeyboardStart(shellWindow,0x8005,keyboardGeneration,keys.Launcher,keys.Clipboard,wordsKey,memoKey,settings.General.DoubleTapPauseInFullscreen?1:0,startKey);
+            keyboardStarted=code==0;
+            if(code!=0){if(keys.Launcher!=0)RegistrationResult("launcher",a,false,code);if(keys.Clipboard!=0)RegistrationResult("clipboard",b,false,code);}
+            if(memoKey!=0)RegistrationResult("memo",memo!,code==0,code);
+            if(wordsKey!=0)RegistrationResult("words",words!,code==0,code);
+            if(startKey!=0)lock(diagnostics)diagnostics.Add($"startkey={startKey};registered={code==0};error={code}");
+            return code;
+        }
     }
     internal Pane.Services.Launcher.AppHotkeyBindings AppBindings {get;} = new();
     internal Func<string,bool> AppExists {get;set;} = _=>false;
@@ -226,7 +244,7 @@ internal sealed class ShellHost : IDisposable, Pane.Services.WinV.IWinVHotkey
     [DllImport("user32.dll")] static extern bool PostMessageW(nint h,uint m,nuint w,nint l);
     [DllImport("user32.dll")] static extern void PostQuitMessage(int code);
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern uint RegisterWindowMessageW(string name);
-    [DllImport("Pane.Native.dll",CallingConvention=CallingConvention.Cdecl)] static extern int PaneKeyboardStart(nint window,uint message,nuint generation,uint launcher,uint clipboard,uint words,uint memo,int pauseWhenFull);
+    [DllImport("Pane.Native.dll",CallingConvention=CallingConvention.Cdecl)] static extern int PaneKeyboardStart(nint window,uint message,nuint generation,uint launcher,uint clipboard,uint words,uint memo,int pauseWhenFull,int start);
     [DllImport("Pane.Native.dll",CallingConvention=CallingConvention.Cdecl)] static extern void PaneKeyboardStop();
     [DllImport("Pane.Native.dll",CallingConvention=CallingConvention.Cdecl)] static extern int PaneKeyboardActive();
 }

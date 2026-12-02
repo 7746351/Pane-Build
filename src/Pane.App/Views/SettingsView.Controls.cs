@@ -56,9 +56,26 @@ public sealed partial class SettingsView
                 : null,
         };
         box.Changed += (_, h) => { changed(h); Later(400); };   // 宿主在后台线程重新注册，稍后刷新占用提示
-        box.RecordingChanged += (_, on) => app.SetHotkeysSuspended(on);
+        TrackRecording(box);
         return box;
     }
+
+    // 正在录入的热键框（issue 102）：录入时宿主暂停全局热键，应用快捷键的状态跟着全变「未生效」、触发整页重建，
+    // 正在录入的框被换成新的、按下的组合键无处可去——用户看到的就是「改不了，被锁定成自动配的键」。
+    // 录入期间推迟重建（Render 里拦），录完再补一次。
+    HotkeyBox? recordingBox;
+    bool renderAfterRecording;
+
+    void TrackRecording(HotkeyBox box) => box.RecordingChanged += (_, on) =>
+    {
+        if (on) recordingBox = box;
+        else if (recordingBox == box)
+        {
+            recordingBox = null;
+            if (renderAfterRecording) { renderAfterRecording = false; Later(0); }
+        }
+        app.SetHotkeysSuspended(on);
+    };
 
     // 注册失败 = 被占用
     static string ConflictText(HotkeyConflict c) => string.Format(Strings.Settings_Hotkey_Occupied, (object?)(HotkeyBox.Text(c.Hotkey).Replace("Space", Strings.Common_SpaceKey)));

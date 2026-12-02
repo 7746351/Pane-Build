@@ -66,7 +66,7 @@ internal static class SyncData
     static readonly HashSet<string> Local = [
         .. LocalSettingsFields.Paths.Select(p => string.Join('.', p)),
         "Version", "SuperPanel.DisabledPrograms", "Modules", "General.UiFont", "Clipboard.KeepHotkeyWithWinV",
-        "Launcher.Width", "Launcher.Portable", "Launcher.Favorites", "Launcher.PinnedApps",
+        "Launcher.StartKey", "Launcher.StartOnly", "Launcher.Width", "Launcher.Portable", "Launcher.Favorites", "Launcher.PinnedApps",
         "Launcher.AppAliases", "Launcher.HiddenItems", "Icons.CustomIcons", "Icons.Overrides",
         "Ai.LastImageAction", "Ai.ProxyMode", "Ai.ProxyUrl", "Ai.ApiEndpoint", "Ai.Endpoints", "Ai.ApiBaseUrl", "Ai.ApiModel",
         "Update.Source", "Update.IgnoredVersion", "Update.NewsShown", "Update.AutoInstallFailedVersion", "Update.SeenVersion",
@@ -79,6 +79,16 @@ internal static class SyncData
         void Walk(string path, JsonNode? value)
         {
             if (IsLocal(path)) return;
+            // 每个已知板块、面板动作各占一个同步字段。空字典也要认识来自其他设备的键；
+            // 一个组合键必须整体合并，不能把两台设备的修饰键和主键拼起来。
+            if (path is "Launcher.Sections" or "Clipboard.Keys" && value is JsonObject overrides)
+            {
+                bool sections = path == "Launcher.Sections";
+                foreach (string id in sections ? LauncherSectionKeys.All : ClipKeyActions.All)
+                    flat[path + "." + id] = overrides.TryGetPropertyValue(id, out var stored)
+                        ? stored?.DeepClone() : DictionaryDefault(sections, id);
+                return;
+            }
             if (value is JsonObject obj && !path.EndsWith("Hotkey", StringComparison.Ordinal))
                 foreach (var (name, child) in obj) Walk(path.Length == 0 ? name : path + "." + name, child);
             else flat[path] = value?.DeepClone();
@@ -86,6 +96,17 @@ internal static class SyncData
         Walk("", JsonSerializer.SerializeToNode(settings, SettingsJson.Default.PaneSettings));
         return flat;
     }
+    internal static bool InheritedField(string path, PaneSettings settings)
+    {
+        const string sections = "Launcher.Sections.", keys = "Clipboard.Keys.";
+        return path.StartsWith(sections, StringComparison.Ordinal) && !settings.Launcher.Sections.ContainsKey(path[sections.Length..])
+            || path.StartsWith(keys, StringComparison.Ordinal) && !settings.Clipboard.Keys.ContainsKey(path[keys.Length..]);
+    }
+
+    static JsonNode? DictionaryDefault(bool sections, string id) => sections
+        ? JsonValue.Create(nameof(LauncherSectionMode.Shown))
+        : JsonSerializer.SerializeToNode(ClipKeyActions.Default(id), SettingsJson.Default.Hotkey);
+
     // 新版枚举值等留在同步记录中，其他可识别设置仍可应用。先整批校验，保留相互依赖的字段。
     internal static PaneSettings Apply(PaneSettings current, JsonObject patch)
     {
@@ -120,7 +141,10 @@ internal static class SyncData
                 if (parent[name] == null) parent[name] = new JsonObject();
                 parent = parent[name]!.AsObject();
             }
-            parent[names[^1]] = value?.DeepClone();
+            if (names is ["Launcher", "Sections", _] or ["Clipboard", "Keys", _] &&
+                JsonNode.DeepEquals(value, DictionaryDefault(names[0] == "Launcher", names[^1])))
+                parent.Remove(names[^1]);
+            else parent[names[^1]] = value?.DeepClone();
         }
         var next = root.Deserialize(SettingsJson.Default.PaneSettings)!;
         SettingsStore.Validate(next);

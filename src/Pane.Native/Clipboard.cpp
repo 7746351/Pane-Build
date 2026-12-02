@@ -64,21 +64,38 @@ API void* PaneClipListen(Callback callback){
 }
 API int PaneClipStop(void* state,int* count){auto p=static_cast<Listener*>(state);PostMessageW(p->window,WM_CLOSE,0,0);p->thread.join();*count=p->count;bool ok=p->removed;delete p;return ok;}
 // 调用方持有 OpenClipboard；不改变剪贴板。DIB 用 BMP 文件头交 WIC 解码。
-API int PaneClipImageAlloc(void** output,int* length){
- *output=nullptr;*length=0;auto f=Factory();if(!f)return 0;ComPtr<IWICBitmapSource> source;ComPtr<IWICStream> input;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;
- UINT format=RegisterClipboardFormatW(L"PNG");if(!IsClipboardFormatAvailable(format))format=IsClipboardFormatAvailable(CF_DIBV5)?CF_DIBV5:CF_DIB;
+static bool CopyClipboardBitmap(std::vector<BYTE>& bytes,UINT format=0){
+ if(!format){format=RegisterClipboardFormatW(L"PNG");if(!IsClipboardFormatAvailable(format))format=IsClipboardFormatAvailable(CF_DIBV5)?CF_DIBV5:CF_DIB;}
  auto handle=GetClipboardData(format);if(!handle)return 0;size_t size=GlobalSize(handle);auto p=static_cast<BYTE*>(GlobalLock(handle));if(!p||size>MAXDWORD-sizeof(BITMAPFILEHEADER)){if(p)GlobalUnlock(handle);return 0;}
- std::vector<BYTE> bytes;
+ struct Unlock { HGLOBAL h; ~Unlock(){GlobalUnlock(h);} } unlock{handle};
  if(format==CF_DIB||format==CF_DIBV5){
-  if(size<sizeof(BITMAPINFOHEADER)){GlobalUnlock(handle);return 0;}auto header=reinterpret_cast<BITMAPINFOHEADER*>(p);
-  if(header->biSize<sizeof(BITMAPINFOHEADER)||header->biSize>size){GlobalUnlock(handle);return 0;}
+  if(size<sizeof(BITMAPINFOHEADER)){return 0;}auto header=reinterpret_cast<BITMAPINFOHEADER*>(p);
+  if(header->biSize<sizeof(BITMAPINFOHEADER)||header->biSize>size){return 0;}
   DWORD colors=header->biClrUsed?header->biClrUsed:(header->biBitCount<=8?1u<<header->biBitCount:0);
   unsigned long long offset=sizeof(BITMAPFILEHEADER)+header->biSize+static_cast<unsigned long long>(colors)*4;
   if(header->biSize==40&&(header->biCompression==BI_BITFIELDS||header->biCompression==6))offset+=header->biCompression==6?16:12;
-  if(offset>size+sizeof(BITMAPFILEHEADER)){GlobalUnlock(handle);return 0;}
+  if(offset>size+sizeof(BITMAPFILEHEADER)){return 0;}
   BITMAPFILEHEADER file{};file.bfType=0x4d42;file.bfSize=static_cast<DWORD>(size+sizeof(file));file.bfOffBits=static_cast<DWORD>(offset);
   bytes.resize(file.bfSize);memcpy(bytes.data(),&file,sizeof(file));memcpy(bytes.data()+sizeof(file),p,size);
- }else bytes.assign(p,p+size);GlobalUnlock(handle);
+ }else bytes.assign(p,p+size);
+ return !bytes.empty();
+}
+// 贴图只在持有剪贴板期间复制编码数据，缩放和解码在释放剪贴板后进行。
+API int PaneClipFormatBitmapAlloc(UINT format,void** output,int* length){
+ *output=nullptr;*length=0;
+ try{
+  std::vector<BYTE> bytes;
+  if(!CopyClipboardBitmap(bytes,format)||bytes.size()>INT_MAX)return 0;
+  *output=CoTaskMemAlloc(bytes.size());if(!*output)return 0;
+  memcpy(*output,bytes.data(),bytes.size());*length=static_cast<int>(bytes.size());return 1;
+ }catch(const std::bad_alloc&){return 0;}
+}
+API int PaneClipBitmapAlloc(void** output,int* length){
+ return PaneClipFormatBitmapAlloc(0,output,length);
+}
+API int PaneClipImageAlloc(void** output,int* length){
+ *output=nullptr;*length=0;auto f=Factory();if(!f)return 0;ComPtr<IWICBitmapSource> source;ComPtr<IWICStream> input;ComPtr<IWICBitmapDecoder> decoder;ComPtr<IWICBitmapFrameDecode> frame;
+ std::vector<BYTE> bytes;if(!CopyClipboardBitmap(bytes))return 0;
  HRESULT hr=f->CreateStream(&input);if(SUCCEEDED(hr))hr=input->InitializeFromMemory(bytes.data(),static_cast<DWORD>(bytes.size()));
  if(SUCCEEDED(hr))hr=f->CreateDecoderFromStream(input.Get(),nullptr,WICDecodeMetadataCacheOnLoad,&decoder);if(SUCCEEDED(hr))hr=decoder->GetFrame(0,&frame);
  if(SUCCEEDED(hr))hr=NormalizeImage(f.Get(),frame.Get(),source);
@@ -119,7 +136,12 @@ API int PaneClipWriteFormats(const wchar_t* text,const wchar_t* image,const wcha
   const size_t stride=static_cast<size_t>(w)*4;
   for(size_t i=0;i<info.biSizeImage;i+=4){
    BYTE alpha=pixels[i+3];
-   if(alpha!=255)for(size_t c=0;c<3;c++)pixels[i+c]=static_cast<BYTE>((pixels[i+c]*alpha+127)/255);
+   if(alpha==255)continue;
+   for(size_t c=0;c<3;c++){
+    int premultiplied=(pixels[i+c]*alpha+127)/255;
+    pixels[i+c]=static_cast<BYTE>(premultiplied+(mode==2 ? 255-alpha : 0));
+   }
+   if(mode==2)pixels[i+3]=255;
   }
   for(UINT y=0;y<h/2;y++)std::swap_ranges(pixels+y*stride,pixels+(y+1)*stride,pixels+(h-1-y)*stride);
   auto begin=pixels-sizeof(info);memcpy(begin,&info,sizeof(info));

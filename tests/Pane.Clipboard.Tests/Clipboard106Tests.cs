@@ -8,8 +8,8 @@ using Pane.Settings;
 
 static partial class Program
 {
-    [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern nint CreateWindowStationW(string? name,uint flags,uint access,nint attributes);
-    [DllImport("user32.dll")] static extern bool SetProcessWindowStation(nint station);
+    [DllImport("user32.dll",CharSet=CharSet.Unicode,SetLastError=true)] static extern nint CreateWindowStationW(string? name,uint flags,uint access,nint attributes);
+    [DllImport("user32.dll",SetLastError=true)] static extern bool SetProcessWindowStation(nint station);
     [DllImport("user32.dll")] static extern nint GetProcessWindowStation();
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] static extern nint CreateDesktopW(string name,nint device,nint mode,uint flags,uint access,nint attributes);
     [DllImport("user32.dll")] static extern bool SetThreadDesktop(nint desktop);
@@ -23,26 +23,41 @@ static partial class Program
             WindowsClipboardWriter.WriteFormats(entry,ClipboardWriteMode.HistoryPaste,plain,formats);return Task.CompletedTask;
         }
     }
-    static void Clipboard106()
+    [DllImport("advapi32",CharSet=CharSet.Unicode,SetLastError=true)]
+    static extern bool LogonUserW(string name,string domain,string password,int logonType,int provider,
+        out Microsoft.Win32.SafeHandles.SafeAccessTokenHandle token);
+    static void IsolatedClipboard(Action cases)
     {
-        var station=CreateWindowStationW(null,1,0xf037f,0);
-        if(station==0||!SetProcessWindowStation(station))throw new InvalidOperationException("无法进入测试窗口站");
+        // NEW_CREDENTIALS 沿用当前本地权限，独立登录会话可创建自己的匿名窗口站。
+        // 夹具只访问本地文件，网络凭据为无效的测试占位值。
+        if(!LogonUserW("PaneFixture",".","fixture-unused",9,3,out var token))
+            throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        nint station;
+        using(token)
+            station=System.Security.Principal.WindowsIdentity.RunImpersonated(token,()=>
+            {
+                var created=CreateWindowStationW(null,1,0xf037f,0);
+                return created!=0 ? created : throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+            });
+        if(station==0||!SetProcessWindowStation(station))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error(),"无法进入测试窗口站");
         var desktop=CreateDesktopW("Clipboard106",0,0,0,0x10000000,0);
         if(desktop==0||!SetThreadDesktop(desktop)||station!=GetProcessWindowStation())throw new InvalidOperationException("无法进入测试桌面");
-        try{Clipboard106Cases();}
+        try{cases();}
         finally{
             Check(NativeClip.OpenClipboard(0),"打开独立剪贴板以清空");
             try{Check(EmptyClipboard(),"清空独立剪贴板");}finally{NativeClip.CloseClipboard();}
         }
-        Console.WriteLine($"PASS clipboard106 assertions={checks}; isolatedWindowStation=1");
+
     }
     static void Clipboard106Cases()
     {
         string root=TestRoot();Directory.CreateDirectory(root);
         Environment.SetEnvironmentVariable("TMP",root);
         Environment.SetEnvironmentVariable("TEMP",root);
+        Environment.SetEnvironmentVariable("PANE_DATA_DIR",root);
         var store=new SettingsStore(Path.Combine(root,"source"),Defaults());
-        store.Save(store.Current with{Clipboard=store.Current.Clipboard with{Limit=200,PanelHeight=450,KeyHints=ClipKeyHints.Always}});
+        store.Save(store.Current with{Clipboard=store.Current.Clipboard with{Limit=200,PanelHeight=450,KeyHints=ClipKeyHints.Always,Keys=new(){["pin"]=null}}});
+        store.Update(s=>s with{Launcher=s.Launcher with{Sections=new(){["files"]=LauncherSectionMode.Hidden}}});
         var source=new FakeSource();var platform=new WindowsClipboardCapture(store);
         T Read<T>(Func<T> action){
             Check(platform.Open(),"打开独立窗口站的剪贴板");
@@ -61,6 +76,23 @@ static partial class Program
         using(var history=new ClipboardHistory(store,source,new IsolatedWriter(),new WindowsClipboardImages())){
             history.Ready.GetAwaiter().GetResult();
             source.Emit(new(Text:"字"));var original=history.Snapshot()[0];id=original.Id;
+            foreach(bool focus in new[]{true,false})
+            {
+                var target=new PasteFake {HigherValue=true,ActivateWorks=focus,PhysicalKeys=[91],LogicalKeys=[160]};
+                string expected=focus?"已切回测试窗口":"测试窗口未取得焦点";
+                try
+                {
+                    new WindowsClipboardWriter(paste:()=>target).PasteAsync(
+                        original with{Text=expected},false,1,default,formats).GetAwaiter().GetResult();
+                    Check(false,"高完整性目标应返回手动粘贴状态");
+                }
+                catch(ClipboardPermissionException)
+                {
+                    Check(ReadContent().Text==expected && Read(()=>Raw(Format("HTML Format")).SequenceEqual(formats.Html)),
+                        "权限提示之前已写入独立系统剪贴板的文本和富格式");
+                    Check(target.Keys.Count==0,"权限受限时不注入按键");
+                }
+            }
             WindowsClipboardWriter.WriteFormats(original,ClipboardWriteMode.UserCopy,false,formats);
             var originalBytes=Read(()=>Raw(13));var captured=ReadContent();source.Emit(captured);
             Check(history.Snapshot().Single().Rich,"连续重复更新格式");
@@ -101,6 +133,8 @@ static partial class Program
                 var merged=disk.LoadIndex(Path.Combine(dest.DirectoryPath,"clipboard","history.json"));var item=merged.Entries.Single(c=>c.Entry.Text=="字");
                 Check(merged.Tags.SequenceEqual([new ClipTag("alpha",6),new ClipTag("B",null)])&&item.Entry.Tags.SequenceEqual(["alpha","B"]),"同名标签合并保留本机色点");
                 Check(dest.Current.Clipboard.PanelHeight==300&&dest.Current.Clipboard.KeyHints==ClipKeyHints.Always,"导入保留本机高度和导出提示设置");
+                Check(dest.Current.Launcher.SectionMode("files")==LauncherSectionMode.Hidden && dest.Current.Clipboard.Keys.ContainsKey("pin")
+                    && dest.Current.Clipboard.KeyFor("pin")==null,"设置导出导入保留板块与显式清除");
                 Check(item.Entry.Rich==(level==ClipboardExport.WithImages),"分级导入");
                 if(item.FormatId!=null)Check(RichFormats.Read(Path.Combine(dest.DirectoryPath,"clipboard"),item.FormatId).Html.SequenceEqual(formats.Html),"导入格式原始字节");
             }

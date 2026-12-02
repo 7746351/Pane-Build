@@ -117,7 +117,7 @@ internal static partial class Program
             await using var sb=new SyncService(b,ab); await Ready(sb);
             string Seq()=>Sql("SELECT seq FROM pane_sync_state WHERE uid='first'",true);
             string sequence=Seq();
-            int expected=SyncData.Leaves(a.Current).Count+2;
+            int expected=SyncData.Leaves(a.Current).Count(p=>!SyncData.InheritedField(p.Key,a.Current))+2;
             Check(Sql("SELECT COUNT(*) FROM pane_records WHERE uid='first'",true)==expected.ToString(),"首次记录数");
             a.Update(s=>s with { Modules=new(s.Modules!) { ["gestures"]=false }, Update=s.Update with { Source=UpdateSource.MirrorChyan } });
             await sa.SyncNowAsync(default);

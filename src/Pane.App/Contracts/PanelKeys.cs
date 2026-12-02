@@ -43,7 +43,22 @@ public enum PanelKey
     Edit,
     /// <summary>Ctrl+Shift+P（2026-11-25，130）：剪贴板模式下拦，钉住 / 取消钉住面板（不切到激活方式）。Ctrl+P（不带 Shift）仍是 Pin</summary>
     PinPanel,
+    // ↓ 剪贴板二期（PANE-24，2026-12-01，任务 173）：都是可改的键，默认组合见 Settings.ClipKeyActions.Default；只在剪贴板模式下按 SetBindings 给的组合拦
+    /// <summary>删除选中的条目（默认 Shift+Delete，同启动器删历史）</summary>
+    Delete,
+    /// <summary>切到下一个筛选（默认 Ctrl+Tab）</summary>
+    NextFilter,
+    /// <summary>切到上一个筛选（默认 Ctrl+Shift+Tab）</summary>
+    PrevFilter,
+    /// <summary>把选中的条目贴到屏幕（默认不设）</summary>
+    PinToScreen,
 }
+
+/// <summary>
+/// 剪贴板面板一项可改的快捷键（PANE-24，任务 173）：按下 Modifiers + VirtualKey 时报 Key。
+/// Modifiers 用 <see cref="Pane.Settings.KeyModifiers"/> 的位（Ctrl=1、Alt=2、Shift=4、Win=8），要求完全相等（多按了别的修饰键不算）。
+/// </summary>
+public readonly record struct PanelKeyBinding(PanelKey Key, Pane.Settings.KeyModifiers Modifiers, ushort VirtualKey);
 
 /// <summary>接管哪一组键。</summary>
 public enum PanelKeyMode
@@ -93,4 +108,12 @@ public interface IPanelKeyRouter
 
     /// <summary>拦下的按键。在界面线程上触发。</summary>
     event EventHandler<PanelKeyPress>? Pressed;
+
+    /// <summary>
+    /// 剪贴板模式（Clipboard / ClipboardWithSend）里可改的那些键（PANE-24，任务 173）。界面在启动时和设置改了之后调用，下一次 Begin 起生效
+    /// （正在接管中也可以立即换表）。给了表之后，表里有的 PanelKey（ShiftEnter、Pin、PinPanel、More、Tags、Edit、Words、Send、Delete、NextFilter、PrevFilter、PinToScreen）
+    /// 只认表里的组合；表里没有的这些键 = 不拦（用户清掉了快捷键）。Up / Down / Enter / Escape / Quick / Type 固定，不受表影响。
+    /// Send 仍只在 ClipboardWithSend 时拦，Words 仍只在分词开着时拦。没调用过时沿用原来写死的组合。超级面板的两种模式不受影响。
+    /// </summary>
+    void SetBindings(IReadOnlyList<PanelKeyBinding> bindings) { }
 }

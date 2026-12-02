@@ -57,7 +57,7 @@ public sealed partial class GlassPanel : IDisposable
     public GlassPanel(string name, UIElement content, IPanelView view, GlassParameters parameters, bool settingsWindow=false, bool interactive=true, Size? minSize=null)
     {
         this.view=view;this.parameters=parameters;this.settingsWindow=settingsWindow;
-        keyHandler=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape&&EscapeHides){e.Handled=true;Hide();}};
+        keyHandler=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape&&EscapeHides&&!dragOut){e.Handled=true;Hide();}};
         Width=view.PreferredSize.Width;Height=view.PreferredSize.Height;
         // 设计改（2026-10-29）：有任务栏按钮的窗口里，设置窗口最小 760 × 520 可拖边框改大小；安装 / 卸载窗口（520 × 480）比这小，就固定大小。
         // 原来一律按 760 × 520，系统把安装窗撑到 760 宽，内容仍按 520 居中，关闭按钮缩在里面。二级窗口给出自己的最小尺寸（minSize），可改大小
@@ -92,6 +92,7 @@ public sealed partial class GlassPanel : IDisposable
         Native.SetWindowSubclass(childWindow,childProc,1,0);   // 设置窗口：边框改大小；面板：不激活方式下点击不激活（059）
         root.Measure(new Windows.Foundation.Size(Width,Height));root.Arrange(new Windows.Foundation.Rect(0,0,Width,Height));
         parameters.Changed+=ParametersChanged;view.SizeRequested+=ViewSize;view.CloseRequested+=ViewClose;ParametersChanged(null,EventArgs.Empty);
+        if(view is IPanelDragSource source){source.DragOutStarted+=BeginDragOut;source.DragOutEnded+=EndDragOut;}
     }
     internal delegate int SetDwmAttribute(nint window,int attribute,ref int value,int size);
     internal static bool ConfigureDwm(int build,nint visual,nint input,SetDwmAttribute set)
@@ -265,7 +266,7 @@ public sealed partial class GlassPanel : IDisposable
     void CheckOutsideClick()
     {
         int now=MouseButtonsDown(),pressed=now&~outsideButtons;outsideButtons=now;
-        if(pressed==0||settingsWindow||!interactive||demo||dragging||Native.GetForegroundWindow()==Input||!(HideOnBlur?.Invoke()??true))return;
+        if(pressed==0||settingsWindow||!interactive||demo||dragging||dragOut||Native.GetForegroundWindow()==Input||!(HideOnBlur?.Invoke()??true))return;
         Native.GetCursorPos(out var p);Native.GetWindowRect(Input,out var r);
         if(p.X<r.Left||p.X>=r.Right||p.Y<r.Top||p.Y>=r.Bottom){if(IsPinned)LeavePinned(Native.GetForegroundWindow());else Hide();}   // 钉住：点外面只放开键盘
     }
@@ -335,17 +336,26 @@ public sealed partial class GlassPanel : IDisposable
         // 设计改（2026-11-13，用户群反馈「剪贴板打开比同类慢」）：出现的缩放 360 → 220 ms、淡入 220 → 120 ms，收起不变；
         // 视图的 OnShown（聚焦、选中）在缩放播完时才调用，所以缩放时长也决定了面板多久能用
         var scaleTime=TimeSpan.FromMilliseconds(Math.Max(1,GlassParameters.Token(Showing?"PaneDurNormal":"PaneDurFast")*speed));
-        var fadeTime=TimeSpan.FromMilliseconds(Math.Max(1,GlassParameters.Token("PaneDurFast")*speed));
         Vector2 P(double[] c,int i)=>new((float)c[i],(float)c[i+1]);
         {
             var c=compositor;
             var grow=c.CreateVector3KeyFrameAnimation();grow.InsertKeyFrame(0,new(startScale,startScale,1));grow.InsertKeyFrame(1,new(toScale,toScale,1),c.CreateCubicBezierEasingFunction(P(curve,0),P(curve,2)));grow.Duration=scaleTime;
-            var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,startOpacity);fade.InsertKeyFrame(1,toOpacity,c.CreateCubicBezierEasingFunction(P(smooth,0),P(smooth,2)));fade.Duration=fadeTime;
-            scene.Root.StartAnimation("Scale",grow);scene.Root.StartAnimation("Opacity",fade);
+            scene.Root.StartAnimation("Scale",grow);
+        }
+        Fade(startOpacity,toOpacity);
+    }
+    void Fade(float from,float to)
+    {
+        var fadeTime=TimeSpan.FromMilliseconds(Math.Max(1,GlassParameters.Token("PaneDurFast")*parameters.Current.MotionSpeed));
+        Vector2 P(int i)=>new((float)smooth[i],(float)smooth[i+1]);
+        {
+            var c=compositor;
+            var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,from);fade.InsertKeyFrame(1,to,c.CreateCubicBezierEasingFunction(P(0),P(2)));fade.Duration=fadeTime;
+            scene.Root.StartAnimation("Opacity",fade);
         }
         {
             var content=ElementCompositionPreview.GetElementVisual(root);var c=content.Compositor;
-            var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,startOpacity);fade.InsertKeyFrame(1,toOpacity,c.CreateCubicBezierEasingFunction(P(smooth,0),P(smooth,2)));fade.Duration=fadeTime;
+            var fade=c.CreateScalarKeyFrameAnimation();fade.InsertKeyFrame(0,from);fade.InsertKeyFrame(1,to,c.CreateCubicBezierEasingFunction(P(0),P(2)));fade.Duration=fadeTime;
             content.StartAnimation("Opacity",fade);
         }
     }
@@ -405,7 +415,7 @@ public sealed partial class GlassPanel : IDisposable
     {
         positionX=x;positionY=y;
         scene.Resize(new Vector2((float)Width,(float)Height));scene.Root.TransformMatrix=Matrix4x4.CreateScale(dpi,dpi,1);
-        scene.Root.CenterPoint=new Vector3(48+(float)Width/2,48+(float)Height/2,0);if(!animating){scene.Root.Scale=new Vector3(scale,scale,1);scene.Root.Opacity=opacity;}
+        scene.Root.CenterPoint=new Vector3(48+(float)Width/2,48+(float)Height/2,0);if(!animating){scene.Root.Scale=new Vector3(scale,scale,1);if(!dragYielded)scene.Root.Opacity=opacity;}
         // 设计改（2026-10-29）：内容窗不跟着动画走。
         // - 出现 / 消失时内容窗不缩放、不挪（原来每帧把内容窗挪到整像素，玻璃却平滑缩放，内容相对玻璃左右跳 1～2 像素；缩放见 StartAnimations）；
         // - 改尺寸时内容一开始就按目标尺寸排好、位置不动，只有玻璃在变，玻璃还没长到的部分先裁掉
@@ -413,7 +423,7 @@ public sealed partial class GlassPanel : IDisposable
         double cw=resizing?targetWidth:Width,ch=resizing?targetHeight:Height;
         double align=Placement==PanelPlacement.Center?.5:0,offX=align*(Width-cw),offY=align*(Height-ch);   // 内容左上角相对玻璃左上角
         root.Width=cw;root.Height=ch;
-        var content=ElementCompositionPreview.GetElementVisual(root);content.CenterPoint=new Vector3((float)(Width/2-offX),(float)(Height/2-offY),0);content.Scale=Vector3.One;if(!animating)content.Opacity=opacity;
+        var content=ElementCompositionPreview.GetElementVisual(root);content.CenterPoint=new Vector3((float)(Width/2-offX),(float)(Height/2-offY),0);content.Scale=Vector3.One;if(!animating&&!dragYielded)content.Opacity=opacity;
         if(content.Clip is not Microsoft.UI.Composition.InsetClip clip){clip=content.Compositor.CreateInsetClip();content.Clip=clip;}
         clip.LeftInset=(float)Math.Max(0,-offX);clip.TopInset=(float)Math.Max(0,-offY);clip.RightInset=(float)Math.Max(0,offX+cw-Width);clip.BottomInset=(float)Math.Max(0,offY+ch-Height);
         int w=(int)Math.Ceiling(cw*dpi),h=(int)Math.Ceiling(ch*dpi);
@@ -450,6 +460,7 @@ public sealed partial class GlassPanel : IDisposable
     }
     nint WndProc(nint h,uint m,nuint w,nint l)
     {
+        if(h==Input && m==0x113 && w==DragOutTimer){CheckDragOut();return 0;}
         if(settingsWindow && h==Input && m==0x84)return HitTest(l);
         if(settingsWindow && m==0x83)return 0;
         if(h==Input && m==0x02E0){if(movingWindows)return 0;dpi=(w&0xffff)/96f;var rect=Marshal.PtrToStructure<Native.Rect>(l);Layout(rect.Left-(int)(48*dpi),rect.Top-(int)(48*dpi));return 0;}
@@ -485,7 +496,7 @@ public sealed partial class GlassPanel : IDisposable
         if(h==Input && m==0x21 && Passive)return 3;   // 不激活方式：点面板不激活（MA_NOACTIVATE）
         if(m==0x10){Hide();return 0;}
         if(m==0x14)return 1;
-        if(h==Input&&m==6&&(w&0xffff)==0&&Shown&&interactive&&!dragging&&!settingsWindow&&!demo&&l!=Input&&l!=Visual&&!Native.IsChild(Input,l)&&(HideOnBlur?.Invoke()??true))
+        if(h==Input&&m==6&&(w&0xffff)==0&&Shown&&interactive&&!dragging&&!dragOut&&!settingsWindow&&!demo&&l!=Input&&l!=Visual&&!Native.IsChild(Input,l)&&(HideOnBlur?.Invoke()??true))
         {
             // 钉住：失焦不收起，等前台真的换过去再切回不激活方式（这时 GetForegroundWindow 还没变）
             if(IsPinned)root.DispatcherQueue.TryEnqueue(()=>{if(IsPinned)LeavePinned(Native.GetForegroundWindow());});
@@ -544,7 +555,7 @@ public sealed partial class GlassPanel : IDisposable
     [DllImport("user32.dll")] static extern bool IsZoomed(nint window);
     [DllImport("user32.dll")] static extern bool IsIconic(nint window);
     [DllImport("user32.dll")] static extern nint MonitorFromWindow(nint window,uint flags);
-    public void Dispose(){if(disposing)return;disposing=true;transient.Remove(this);(view as IDisposable)?.Dispose();Native.RemoveWindowSubclass(childWindow,childProc,1);parameters.Changed-=ParametersChanged;view.SizeRequested-=ViewSize;view.CloseRequested-=ViewClose;Native.ShowWindow(Input,0);Native.ShowWindow(Visual,0);root.RemoveHandler(UIElement.KeyDownEvent,keyHandler);root.PointerPressed-=DragPressed;root.PointerMoved-=DragMoved;root.PointerReleased-=DragReleased;root.PointerCaptureLost-=DragCaptureLost;root.Children.Clear();island.Content=null;island.SystemBackdrop=null;island.Dispose();target.Root=null;target.Dispose();scene.Dispose();compositor.Dispose();Native.DestroyWindow(Input);Native.DestroyWindow(Visual);Native.UnregisterClassW(className,Native.GetModuleHandleW(null));}
+    public void Dispose(){if(disposing)return;disposing=true;DetachDragSource();transient.Remove(this);(view as IDisposable)?.Dispose();Native.RemoveWindowSubclass(childWindow,childProc,1);parameters.Changed-=ParametersChanged;view.SizeRequested-=ViewSize;view.CloseRequested-=ViewClose;Native.ShowWindow(Input,0);Native.ShowWindow(Visual,0);root.RemoveHandler(UIElement.KeyDownEvent,keyHandler);root.PointerPressed-=DragPressed;root.PointerMoved-=DragMoved;root.PointerReleased-=DragReleased;root.PointerCaptureLost-=DragCaptureLost;root.Children.Clear();island.Content=null;island.SystemBackdrop=null;island.Dispose();target.Root=null;target.Dispose();scene.Dispose();compositor.Dispose();Native.DestroyWindow(Input);Native.DestroyWindow(Visual);Native.UnregisterClassW(className,Native.GetModuleHandleW(null));}
     [StructLayout(LayoutKind.Sequential)] internal struct Point{internal int X,Y;}
     [StructLayout(LayoutKind.Sequential)] internal struct MonitorInfo{internal int Size;internal Native.Rect Monitor,Work;internal uint Flags;}
     [DllImport("user32.dll")] internal static extern nint MonitorFromPoint(Point point,uint flags);

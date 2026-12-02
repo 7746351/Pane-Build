@@ -70,4 +70,20 @@ public sealed class FileSearchSample : IFileSearch
 
     public Task OpenAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task RevealAsync(string path, CancellationToken cancellationToken) => Task.CompletedTask;
+
+    // 最近文件（PANE-30）：演示按「打开时间」从新到旧，打开时间是假的（和修改时间无关）。PANE_DESIGN_FILES=norecent 演示没有记录
+    static readonly (string Name, double HoursAgo)[] Recent =
+        [("报价单-2026Q4.xlsx", 0.2), ("需求与范围.md", 1.5), ("报价截图.png", 3), ("报价模板", 5), ("简历-2026.pdf", 26), ("家庭预算.xlsx", 50),
+         ("2026 Q3 季度汇报.pptx", 75), ("旅行照片", 120), ("报价说明.txt", 150), ("报价审批单.pdf", 200), ("报价会议录音.m4a", 260), ("Pane 安装 0.1.123.exe", 300)];
+
+    public async Task<FilePage> RecentAsync(FileCategory category, int max, CancellationToken cancellationToken)
+    {
+        await Task.Delay(20, cancellationToken);
+        if (Environment.GetEnvironmentVariable("PANE_DESIGN_FILES") == "norecent") return new([], 0, null);
+        var all = Recent.Select(r => (f: Files.First(x => x.Name == r.Name), r.HoursAgo)).Take(max)
+            .Select(x => new FileHit(System.IO.Path.Combine(x.f.Folder, x.f.Name), x.f.Name, x.f.Category, x.f.Size, x.f.Modified) { Opened = Now.AddHours(-x.HoursAgo) }).ToList();
+        var counts = Enum.GetValues<FileCategory>().ToDictionary(c => c, c => c == FileCategory.All ? all.Count : all.Count(h => h.Category == c));
+        var shown = all.Where(h => category == FileCategory.All || h.Category == category).ToList();
+        return new(shown, shown.Count, counts);
+    }
 }

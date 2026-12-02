@@ -2,6 +2,8 @@
 #include <windows.h>
 #include <shlobj.h>
 #include <appmodel.h>
+#include <dwmapi.h>
+#pragma comment(lib,"dwmapi.lib")
 #include <shobjidl.h>
 #include <propkey.h>
 #include <propsys.h>
@@ -59,6 +61,23 @@ API int PaneLauncherEnumerate(AppCallback callback){
    callback(name.c_str(),id.c_str(),target,args,path.c_str(),1);
   }CoTaskMemFree(root);
  }return 0;
+}
+// 只读快捷方式本身的路径和目录标志，不调用 Resolve（离线目标不能触发查找）。
+API int PaneRecentLink(const wchar_t* path,wchar_t* target,int capacity,int* directory){
+ HRESULT hr=CoInitializeEx(nullptr,COINIT_MULTITHREADED);
+ if(FAILED(hr)&&hr!=RPC_E_CHANGED_MODE)return 0;
+ int found=0;
+ {
+  ComPtr<IShellLinkW> link;ComPtr<IPersistFile> file;WIN32_FIND_DATAW data{};
+  if(SUCCEEDED(CoCreateInstance(CLSID_ShellLink,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(&link)))&&
+     SUCCEEDED(link.As(&file))&&SUCCEEDED(file->Load(path,STGM_READ))&&
+     link->GetPath(target,capacity,&data,SLGP_RAWPATH)==S_OK&&target[0]){
+   *directory=(data.dwFileAttributes&FILE_ATTRIBUTE_DIRECTORY)!=0;
+   found=1;
+  }
+ }
+ if(SUCCEEDED(hr))CoUninitialize();
+ return found;
 }
 // 保留枚举的旧目标用于稳定 Id；规范化目标、参数和图标位置单独返回。
 API int PaneLauncherResolve(const wchar_t* parsing,wchar_t* target,wchar_t* args,wchar_t* icon,int* iconIndex){
@@ -220,6 +239,15 @@ struct WindowQuery {
 };
 BOOL CALLBACK matchAppWindow(HWND window,LPARAM data){
  if(!IsWindowVisible(window))return TRUE;
+ const auto style=GetWindowLongPtrW(window,GWL_EXSTYLE);
+ if((style&WS_EX_TOOLWINDOW)||(!(style&WS_EX_APPWINDOW)&&((style&WS_EX_NOACTIVATE)||GetWindow(window,GW_OWNER))))return TRUE;
+ DWORD cloaked=0;
+ if(SUCCEEDED(DwmGetWindowAttribute(window,DWMWA_CLOAKED,&cloaked,sizeof(cloaked)))&&cloaked)return TRUE;
+ // 桌面和任务栏同属资源管理器，也没有应用任务栏按钮。
+ if(window==GetShellWindow())return TRUE;
+ wchar_t cls[64]{};
+ GetClassNameW(window,cls,64);
+ if(wcscmp(cls,L"Shell_TrayWnd")==0||wcscmp(cls,L"Shell_SecondaryTrayWnd")==0||wcscmp(cls,L"WorkerW")==0)return TRUE;
  auto& query=*reinterpret_cast<WindowQuery*>(data);
  if(query.packaged){
   ComPtr<IPropertyStore> properties;

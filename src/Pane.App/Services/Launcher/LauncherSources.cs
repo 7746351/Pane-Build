@@ -25,7 +25,7 @@ internal interface ILauncherSource
     string Group {get;}
     int Order {get;}
     int Limit(SourceContext context);
-    TimeSpan Timeout {get;}
+    TimeSpan Timeout(SourceContext context);
     Task<IReadOnlyList<LauncherItem>> SearchAsync(SourceContext context,CancellationToken token);
     bool Owns(LauncherItem item);
     Task ExecuteAsync(LauncherItem item,SourceContext context,CancellationToken token);
@@ -34,7 +34,7 @@ internal abstract class LauncherSource(string group,int order,string prefix):ILa
 {
     public string Group=>group;
     public int Order=>order;
-    public virtual TimeSpan Timeout=>TimeSpan.FromSeconds(2);
+    public virtual TimeSpan Timeout(SourceContext context)=>TimeSpan.FromSeconds(2);
     public abstract int Limit(SourceContext context);
     public bool Owns(LauncherItem item)=>item.Id.StartsWith(prefix,StringComparison.Ordinal);
     public abstract Task<IReadOnlyList<LauncherItem>> SearchAsync(SourceContext context,CancellationToken token);
@@ -62,6 +62,12 @@ internal sealed class ApplicationSource(ILauncherExecutor executor,Action<string
                 if(name.Equals(c.Query,StringComparison.OrdinalIgnoreCase)){tier=0;break;}
                 if(name.StartsWith(c.Query,StringComparison.OrdinalIgnoreCase))tier=1;
             }
+            // 从已有快照里的包标识识别命令名；普通打开、图标和提权操作仍指向同一应用。
+            if(tier>1 && app.Packaged &&
+                (c.Query.Equals("wt",StringComparison.OrdinalIgnoreCase) || c.Query.Equals("wt.exe",StringComparison.OrdinalIgnoreCase)) &&
+                (app.Launch.Equals(WindowsLauncherActionPlatform.TerminalId,StringComparison.OrdinalIgnoreCase) ||
+                 app.Launch.Equals(WindowsLauncherActionPlatform.TerminalPreviewId,StringComparison.OrdinalIgnoreCase)))
+                tier=1;
             var display=app.Name.Match(c.Query);
             if(tier<2){hits.Add((app,tier,new(0,display?.Spans??[])));continue;}
             if(display!=null){hits.Add((app,2,display));continue;}
@@ -70,7 +76,13 @@ internal sealed class ApplicationSource(ILauncherExecutor executor,Action<string
             // 次要名字的偏移不属于显示名，不能作为标题高亮。
             if(best!=null)hits.Add((app,3,best with{Spans=[]}));
         }
-        return Rows(hits.OrderBy(x=>x.Tier).ThenByDescending(x=>x.Match.Score).ThenByDescending(x=>c.Usage.GetValueOrDefault(x.App.Id)?.Count??0).ThenByDescending(x=>c.Usage.GetValueOrDefault(x.App.Id)?.LastUsed??DateTimeOffset.MinValue).ThenBy(x=>x.App.Name.Name,StringComparer.OrdinalIgnoreCase).Take(Limit(c)).Select(x=>Item(x.App,Group) with{Highlights=x.Match.Spans}));
+        return Rows(hits.OrderBy(x => x.Tier)
+            .ThenByDescending(x => x.Match.Band)
+            .ThenByDescending(x => c.Usage.GetValueOrDefault(x.App.Id)?.Count ?? 0)
+            .ThenByDescending(x => x.Match.Score)
+            .ThenByDescending(x => c.Usage.GetValueOrDefault(x.App.Id)?.LastUsed ?? DateTimeOffset.MinValue)
+            .ThenBy(x => x.App.Name.Name, StringComparer.OrdinalIgnoreCase)
+            .Take(Limit(c)).Select(x => Item(x.App, Group) with { Highlights = x.Match.Spans }));
     }
     public override async Task ExecuteAsync(LauncherItem item,SourceContext c,CancellationToken token){
         var app=c.Snapshot.Apps.FirstOrDefault(a=>a.Id==item.Id)??throw new InvalidOperationException(Strings.Launcher_AppMissing);
@@ -106,8 +118,9 @@ internal sealed class NoteSource(Func<INoteStore?> notes) : LauncherSource(Launc
 }
 internal sealed class CommandSource(ILauncherExecutor executor, Func<bool>? memoEnabled=null, Func<bool>? screenshotEnabled=null):EntrySource(LauncherGroups.Commands,4,"command:")
 {
-    static readonly SearchEntry Memo, Rename, Screenshot;
-    static readonly SearchName EnglishRename, EnglishScreenshot;
+    internal static volatile bool RecordingAvailable;
+    static readonly SearchEntry Memo, Rename, Screenshot, DelayScreenshot, RecentFiles, Record;
+    static readonly SearchName EnglishRename, EnglishScreenshot, EnglishDelay, EnglishRecent, EnglishRecord;
     static CommandSource()
     {
         var table = new PinyinTable();
@@ -118,11 +131,20 @@ internal sealed class CommandSource(ILauncherExecutor executor, Func<bool>? memo
             Strings.Simplified(nameof(Strings.Screenshot_Title))), "Pane", "scissors");
         EnglishRename = table.Create("rename");
         EnglishScreenshot = table.Create("screenshot");
+        DelayScreenshot = new("delay-screenshot", LauncherItemKind.Command, table.CreateLocalized(Strings.Tray_DelayScreenshot,
+            Strings.Simplified(nameof(Strings.Tray_DelayScreenshot))), "Pane", "timer");
+        EnglishDelay = table.Create("delay");
+        RecentFiles = new("recent-files", LauncherItemKind.Command, table.CreateLocalized(Strings.Launcher_CommandRecentFiles,
+            Strings.Simplified(nameof(Strings.Launcher_CommandRecentFiles))), Strings.Launcher_CommandSubtitle, "history");
+        EnglishRecent = table.Create("recent");
+        Record = new("record-screen", LauncherItemKind.Command, table.CreateLocalized(Strings.Screenshot_Record,
+            Strings.Simplified(nameof(Strings.Screenshot_Record))), "Pane", "video");
+        EnglishRecord = table.Create("record");
     }
     protected override SearchEntry[] Entries(SourceContext c) => [
-        ..c.Snapshot.Commands.Where(e => e.Id != "rename").Select(LocalizeCommand), Rename,
+        ..c.Snapshot.Commands.Where(e => e.Id != "rename").Select(LocalizeCommand), Rename, RecentFiles,
         ..(memoEnabled?.Invoke() == true ? new[] { Memo } : []),
-        ..(screenshotEnabled?.Invoke() == true ? new[] { Screenshot } : [])];
+        ..(screenshotEnabled?.Invoke() == true ? RecordingAvailable ? new[] { Screenshot, DelayScreenshot, Record } : [Screenshot, DelayScreenshot] : [])];
     static SearchEntry LocalizeCommand(SearchEntry entry)
     {
         string title = entry.Id switch
@@ -141,19 +163,31 @@ internal sealed class CommandSource(ILauncherExecutor executor, Func<bool>? memo
     protected override NameMatch? Match(SearchEntry entry, string query)
     {
         if (base.Match(entry, query) is {} title) return title;
-        var english = entry.Id switch { "rename" => EnglishRename, "screenshot" => EnglishScreenshot, _ => null };
+        var english = entry.Id switch { "rename" => EnglishRename, "screenshot" => EnglishScreenshot, "delay-screenshot" => EnglishDelay, "recent-files" => EnglishRecent, "record-screen" => EnglishRecord, _ => null };
         return english?.Match(query) is {} alias ? alias with { Spans = [] } : null;
     }
     // TODO(design): 关机、重启由 LauncherView 在调用 ExecuteAsync 前确认（沿用 013）。
     public override Task ExecuteAsync(LauncherItem item,SourceContext c,CancellationToken token)=>executor.CommandAsync(item.Id[8..],token);
 }
-internal sealed class FileSource(ILauncherFiles files,ILauncherExecutor executor):LauncherSource(LauncherGroups.Files,3,"file:")
+internal sealed class FileSource(ILauncherFiles files,ILauncherExecutor executor,Func<IFileSearch?>? recentFiles=null):LauncherSource(LauncherGroups.Files,3,"file:")
 {
     public override int Limit(SourceContext c)=>c.Settings.FileRows;
-    public override TimeSpan Timeout=>TimeSpan.FromMilliseconds(150);
+    public override TimeSpan Timeout(SourceContext c)=>c.Query.Length == 0 ? base.Timeout(c) : TimeSpan.FromMilliseconds(150);
     public override async Task<IReadOnlyList<LauncherItem>> SearchAsync(SourceContext c,CancellationToken token){
-        token.ThrowIfCancellationRequested();if(c.Query.Length<2)return [];
-        try{var rows=await files.SearchAsync(c.Query,Limit(c),token).WaitAsync(Timeout,token).ConfigureAwait(false);return new LauncherFileRows(rows.Take(Limit(c)).ToArray(),rows is LauncherFileRows page?page.Total:rows.Count);}catch(TimeoutException){return [];}
+        token.ThrowIfCancellationRequested();
+        if(c.Query.Length == 0 && c.Settings.HomeRecentFiles && recentFiles?.Invoke() is {} service)
+        {
+            var recent = await service.RecentAsync(FileCategory.All,100,token).ConfigureAwait(false);
+            return new LauncherFileRows(recent.Items.Take(Limit(c)).Select(hit => Item(hit, LauncherGroups.RecentFiles, null)).ToArray(), recent.Total);
+        }
+        if(c.Query.Length<2)return [];
+        try{var rows=await files.SearchAsync(c.Query,Limit(c),token).WaitAsync(Timeout(c),token).ConfigureAwait(false);return new LauncherFileRows(rows.Take(Limit(c)).ToArray(),rows is LauncherFileRows page?page.Total:rows.Count);}catch(TimeoutException){return [];}
+    }
+    internal static LauncherItem Item(FileHit hit, string group, IReadOnlyList<TextSpan>? highlights)
+    {
+        bool folder = hit.Category == FileCategory.Folder;
+        return new("file:"+hit.Path, folder ? LauncherItemKind.Folder : LauncherItemKind.File, group, hit.Name,
+            Path.GetDirectoryName(hit.Path) ?? "", new(folder ? "folder" : "doc"), highlights);
     }
     public override Task ExecuteAsync(LauncherItem item,SourceContext c,CancellationToken token)=>executor.OpenAsync(item.Id[5..],false,token);
 }
@@ -179,7 +213,7 @@ internal sealed class WebSource(ILauncherExecutor executor):LauncherSource(Launc
         token.ThrowIfCancellationRequested();if(c.Query.Length==0)return Rows([]);var rows=new List<LauncherItem>();int space=c.Query.IndexOf(' ');
         if(space>0&&c.Settings.SearchEngines.FirstOrDefault(e=>string.Equals(e.Keyword,c.Query[..space],StringComparison.OrdinalIgnoreCase)) is {} engine)Add(engine,c.Query[(space+1)..].Trim());
         Add(LauncherSearch.DefaultEngine(c.Settings),c.Query);return Rows(rows);
-        void Add(SearchEngine engine,string text)=>rows.Add(new("web:"+LauncherSearch.BuildUrl(engine,text),LauncherItemKind.Web,Group,Strings.FormatName(Strings.Launcher_SearchQuery, engine.Name, text),engine.Name,new("search")));
+        void Add(SearchEngine engine,string text)=>rows.Add(new("web:"+LauncherSearch.BuildUrl(engine,text),LauncherItemKind.Web,Group,Strings.FormatName(Strings.Launcher_SearchQuery, engine.Label, text),engine.Label,new("search")));
     }
     public override Task ExecuteAsync(LauncherItem item,SourceContext c,CancellationToken token)=>executor.OpenAsync(item.Id[4..],false,token);
 }

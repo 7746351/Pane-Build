@@ -21,6 +21,12 @@ public interface ISystemOperations
     void Screenshot() { }
 }
 
+internal interface IProgramWindowOperations
+{
+    string? ResolveLink(string path);
+    bool TrySwitch(string identity, bool packaged);
+}
+
 public sealed class CommandExecutor(ISystemOperations system) : IDisposable
 {
     static readonly ushort[] ModifierKeys = [160, 161, 162, 163, 164, 165, 91, 92];
@@ -53,13 +59,37 @@ public sealed class CommandExecutor(ISystemOperations system) : IDisposable
             case WindowCommand window: WithTarget(target,()=>{});system.Window(target, window.Action);break;
             case VolumeCommand volume: Volume(volume.Action, volume.Step); break;
             case TaskSwitchCommand: WithKeys(() => Chord(new(KeyModifiers.Alt, 9))); break;
-            case OpenCommand open: system.Open(open.Target); break;
+            case OpenCommand open:
+                if (!open.SwitchToWindow || !SwitchProgram(open.Target)) system.Open(open.Target);
+                break;
             case PauseGesturesCommand: system.Pause(); break;
             case ScreenshotCommand: system.Screenshot(); break;
             case DoNothingCommand: break;
             default: throw new NotSupportedException("未知命令");
         }
     }
+    bool SwitchProgram(string target)
+    {
+        if (system is not IProgramWindowOperations windows) return false;
+        const string prefix = @"shell:AppsFolder\";
+        if (target.StartsWith(prefix, StringComparison.OrdinalIgnoreCase))
+            return target.Length > prefix.Length && windows.TrySwitch(target[prefix.Length..], true);
+        // 网址的最后一段也可能以 .exe 或 .lnk 结尾。
+        if (target.StartsWith("file:", StringComparison.OrdinalIgnoreCase) ||
+            Uri.TryCreate(target, UriKind.Absolute, out var uri) && !uri.IsFile) return false;
+        var extension = Path.GetExtension(target);
+        if (extension.Equals(".lnk", StringComparison.OrdinalIgnoreCase) ||
+            extension.Equals(".appref-ms", StringComparison.OrdinalIgnoreCase))
+        {
+            if (windows.ResolveLink(target) is not {} resolved) return false;
+            target = Environment.ExpandEnvironmentVariables(resolved);
+            if (!Path.IsPathFullyQualified(target)) return false;
+        }
+        if (!Path.GetExtension(target).Equals(".exe", StringComparison.OrdinalIgnoreCase) ||
+            Directory.Exists(target)) return false;
+        return windows.TrySwitch(Path.GetFullPath(target), false);
+    }
+
     void WithTarget(GestureTarget target,Action action){using var lease=system.AcquireInput();system.Activate(target);action();}
     public static IReadOnlyDictionary<string, string> Variables(GestureTarget t) => new Dictionary<string, string> {
         ["WG_PROCID"] = t.ProcessId.ToString(CultureInfo.InvariantCulture), ["WG_WINID"] = t.Window.ToInt64().ToString(CultureInfo.InvariantCulture),

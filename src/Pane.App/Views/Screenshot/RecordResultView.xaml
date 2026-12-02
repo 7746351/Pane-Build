@@ -1,0 +1,66 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  录完的结果卡片（设计负责人，2026-12-02，PANE-29，docs/design.md「长截图与录屏」，原型 prototype/screenshot.html #rec-done）。
+  玻璃，宽 300、内边距 10、行距 10；宿主放在录制条原来的位置，不激活。8 秒后自动收起，鼠标停在上面时不收。
+  封面（高 150，第一帧，右下角时长）/ 文件名 + 「MP4 · 00:08 · 4.0 MB」/ 复制文件（主按钮）、打开、在资源管理器中显示、关闭。
+-->
+<UserControl
+    x:Class="Pane.Views.Screenshot.RecordResultView"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:c="using:Pane.Views.Controls"
+    xmlns:loc="using:Pane.Localization"
+    IsTabStop="False">
+
+    <UserControl.Resources>
+        <Style x:Key="CardIconButton" TargetType="Button" BasedOn="{StaticResource PaneIconButton}">
+            <Setter Property="Width" Value="{StaticResource PaneControlMd}"/>
+            <Setter Property="Height" Value="{StaticResource PaneControlMd}"/>
+            <Setter Property="CornerRadius" Value="9"/>
+            <Setter Property="Foreground" Value="{ThemeResource PaneText1Brush}"/>
+        </Style>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="Root" Width="300" Padding="10" Spacing="10" VerticalAlignment="Top">
+        <Border x:Name="PosterHost" Height="150" CornerRadius="8" Background="#2A2D35">
+            <Grid>
+                <Image x:Name="Poster" Stretch="UniformToFill" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <c:PaneIcon x:Name="PosterPlaceholder" Glyph="video" Width="28" Height="28" Foreground="#80FFFFFF" HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                <Border HorizontalAlignment="Right" VerticalAlignment="Bottom" Margin="8" Padding="6,0,6,0" CornerRadius="6" Background="#99000000">
+                    <TextBlock x:Name="DurationText" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" FontWeight="SemiBold" LineHeight="16" Foreground="White"/>
+                </Border>
+            </Grid>
+        </Border>
+
+        <StackPanel Spacing="2">
+            <TextBlock x:Name="NameText" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}" FontWeight="SemiBold"
+                       TextTrimming="CharacterEllipsis" Foreground="{ThemeResource PaneText1Brush}"/>
+            <TextBlock x:Name="MetaText" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+        </StackPanel>
+
+        <Grid ColumnSpacing="4">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="*"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <Button x:Name="CopyButton" Style="{StaticResource PanePrimaryButton}" HorizontalAlignment="Stretch" Height="{StaticResource PaneControlMd}" MinHeight="{StaticResource PaneControlMd}"
+                    CornerRadius="9" Padding="12,0,12,0" FontSize="{StaticResource PaneTextSm}" Click="OnCopy">
+                <StackPanel Orientation="Horizontal" Spacing="6">
+                    <c:PaneIcon Glyph="copy" Width="15" Height="15" Foreground="White" VerticalAlignment="Center"/>
+                    <TextBlock Text="{x:Bind loc:Strings.Screenshot_RecordCopyFile}" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Button>
+            <Button x:Name="OpenButton" Grid.Column="1" Style="{StaticResource CardIconButton}" Click="OnOpen">
+                <c:PaneIcon Glyph="play" Width="16" Height="16"/>
+            </Button>
+            <Button x:Name="RevealButton" Grid.Column="2" Style="{StaticResource CardIconButton}" Click="OnReveal">
+                <c:PaneIcon Glyph="folder-open" Width="16" Height="16"/>
+            </Button>
+            <Button x:Name="CloseButton" Grid.Column="3" Style="{StaticResource CardIconButton}" Click="OnClose">
+                <c:PaneIcon Glyph="close" Width="16" Height="16"/>
+            </Button>
+        </Grid>
+    </StackPanel>
+</UserControl>

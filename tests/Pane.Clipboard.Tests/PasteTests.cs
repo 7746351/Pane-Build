@@ -27,9 +27,10 @@ static partial class Program
                 if(stage=="input")p.KeyWorks=false;
                 Exception? failure=null;
                 try{transfer.Run(1,()=>{if(stage=="write")throw new TimeoutException();},default,0);}catch(Exception e){failure=e;}
-                Type expected=stage switch{"target"=>typeof(ClipboardTargetClosedException),"write" or "modifiers"=>typeof(TimeoutException),"focus" or "confirm"=>higher==true?typeof(ClipboardPermissionException):typeof(ClipboardFocusException),_=>higher==true?typeof(ClipboardPermissionException):typeof(InvalidOperationException)};
+                string failureStep=higher==true && stage is ("modifiers" or "confirm" or "input")?"permission":stage;
+                Type expected=failureStep switch{"target"=>typeof(ClipboardTargetClosedException),"write" or "modifiers"=>typeof(TimeoutException),"permission"=>typeof(ClipboardPermissionException),"focus" or "confirm"=>higher==true?typeof(ClipboardPermissionException):typeof(ClipboardFocusException),_=>typeof(InvalidOperationException)};
                 Check(failure?.GetType()==expected,$"{stage} higher={higher} exception");
-                Check(line!=null&&line.Contains("step="+stage)&&line.Contains("lastError=")&&line.Contains("sameRootOwner=")&&line.Contains("elapsedMs="),"failure metadata");
+                Check(line!=null&&line.Contains("step="+failureStep)&&line.Contains("lastError=")&&line.Contains("sameRootOwner=")&&line.Contains("elapsedMs="),"failure metadata");
             }
         }
         p=new();transfer=new(p);transfer.Run(1,()=>{},default,0);Check(p.Keys.SequenceEqual([(17,true),(86,true),(86,false),(17,false)]),"Ctrl V unchanged");

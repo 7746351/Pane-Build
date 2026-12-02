@@ -164,7 +164,7 @@ internal sealed class WindowsClipboardWriter(Action<ClipEntry,ClipboardWriteMode
         // TODO(design): 图片没有文本时，纯文本粘贴保守地报告不支持；由设计决定是否禁用该入口。
         if(plainText){text=entry.Kind==ClipKind.Files?string.Join(Environment.NewLine,entry.Files??[]):entry.Text;if(text==null)throw new NotSupportedException(Strings.Clipboard_NoPlainText);}
         else if(entry.Kind==ClipKind.Image){image=entry.ContentPath??throw new InvalidDataException(Strings.Clipboard_ImageMissing);text=null;}
-        else if(entry.Kind==ClipKind.Files){files=string.Join('\0',entry.Files??[])+"\0\0";text=null;}
+        else if(entry.Kind==ClipKind.Files){files=NativeClip.FileList(entry.Files??[]);text=null;}
         if(plainText)formats=null;
         if(NativeClip.PaneClipWriteFormats(text,image,files,files?.Length??0,mode,formats?.Html,formats?.Html.Length??0,formats?.Rtf,formats?.Rtf.Length??0)!=1)throw new TimeoutException(Strings.Clipboard_WriteFailed);
     }
@@ -189,7 +189,7 @@ internal sealed class ClipboardAttachmentActions(ILauncherAttachmentActions othe
         });
     }
 }
-internal static class NativeClip
+internal static partial class NativeClip
 {
     const string Dll="Pane.Native.dll";
     [DllImport(Dll,CharSet=CharSet.Unicode)] internal static extern int PaneClipSourceIcon(string path,string output);
@@ -199,7 +199,6 @@ internal static class NativeClip
     [DllImport(Dll)] internal static extern int PaneClipImageAlloc(out nint output,out int length);
     [DllImport(Dll,CharSet=CharSet.Unicode)] internal static extern int PaneClipSaveImage(string input,string? full,string thumb,out int width,out int height);
     [DllImport(Dll,CharSet=CharSet.Unicode,SetLastError=true)] internal static extern int PaneClipWrite(string? text,string? image,string? files,int chars,ClipboardWriteMode mode);
-    [DllImport(Dll,CharSet=CharSet.Unicode)] internal static extern int PaneClipWriteFormats(string? text,string? image,string? files,int chars,ClipboardWriteMode mode,byte[]? html,int htmlSize,byte[]? rtf,int rtfSize);
     [DllImport(Dll,CharSet=CharSet.Unicode)] internal static extern int PaneClipSaveDialog(string source,string name);
     [DllImport("user32.dll")] internal static extern bool OpenClipboard(nint owner);
     [DllImport("user32.dll")] internal static extern bool CloseClipboard();

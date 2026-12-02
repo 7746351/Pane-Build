@@ -93,6 +93,7 @@
   <data name="Ai_TargetLanguageInvalid" xml:space="preserve"><value>翻译目标语言无效，请检查设置</value></data>
   <data name="Ai_TokenIncomplete" xml:space="preserve"><value>ChatGPT 返回的登录信息不完整，请重新登录</value></data>
   <data name="Ai_Unavailable" xml:space="preserve"><value>AI 服务暂时不可用，请稍后重试</value></data>
+  <data name="Clipboard_CopiedManualPaste" xml:space="preserve"><value>已复制到剪贴板，无法自动粘贴到该窗口，请手动按 Ctrl+V</value></data>
   <data name="Clipboard_DaysAgo" xml:space="preserve"><value>{0} 天前</value></data>
   <data name="Clipboard_Earlier" xml:space="preserve"><value>更早</value></data>
   <data name="Clipboard_HoursAgo" xml:space="preserve"><value>{0} 小时前</value></data>
@@ -604,7 +605,6 @@
   <data name="Launcher_Group_Actions" xml:space="preserve"><value>动作</value></data>
   <data name="Launcher_Group_Ai" xml:space="preserve"><value>AI</value></data>
   <data name="Launcher_Group_Applications" xml:space="preserve"><value>应用</value></data>
-  <data name="Launcher_Group_Best" xml:space="preserve"><value>最佳结果</value></data>
   <data name="Launcher_Group_Calculation" xml:space="preserve"><value>计算</value></data>
   <data name="Launcher_Group_Commands" xml:space="preserve"><value>命令</value></data>
   <data name="Launcher_Group_Completion" xml:space="preserve"><value>补全</value></data>
@@ -1985,6 +1985,11 @@
   <data name="Settings_Hotkeys_Activation" xml:space="preserve"><value>全局</value></data>
   <data name="Settings_Hotkeys_DoubleTapFullscreen" xml:space="preserve"><value>全屏程序中不响应连按两下</value></data>
   <data name="Settings_Hotkeys_DoubleTapFullscreenDescription" xml:space="preserve"><value>游戏、视频全屏时，连按两下修饰键不呼出；组合键照常</value></data>
+  <data name="Settings_Hotkeys_StartKey" xml:space="preserve"><value>用启动器替换开始菜单</value></data>
+  <data name="Settings_Hotkeys_StartKeyDescription" xml:space="preserve"><value>单按 Win 键或点击开始按钮时打开启动器，Win 组合键不受影响；以管理员身份运行的窗口位于前台时，Win 键仍打开开始菜单</value></data>
+  <data name="Settings_Hotkeys_StartOnly" xml:space="preserve"><value>保留原来的呼出热键</value></data>
+  <data name="Settings_Hotkeys_StartOnlyDescription" xml:space="preserve"><value>关闭后仅通过 Win 键和开始按钮打开启动器，原来的热键可供其他程序使用</value></data>
+  <data name="Settings_Hotkeys_StartOnlyStatus" xml:space="preserve"><value>已停用，当前仅通过 Win 键和开始按钮打开启动器</value></data>
   <data name="Settings_Hotkeys_ActivationNote" xml:space="preserve"><value>在任意程序中均可使用；与其他程序的快捷键冲突时显示占用情况</value></data>
   <data name="Settings_Hotkeys_Dialog" xml:space="preserve"><value>文件对话框</value></data>
   <data name="Settings_Hotkeys_DialogNote" xml:space="preserve"><value>仅在「打开 / 另存为」对话框位于前台时生效，可与全局快捷键相同</value></data>
@@ -2094,17 +2099,23 @@
 关闭窗口后不再保留</value></data>
   <data name="Image_QuestionPlaceholder" xml:space="preserve"><value>问点关于这张图的…</value></data>
   <data name="Launcher_RecognizeImageDescription" xml:space="preserve"><value>用 AI 识别文字、描述图片</value></data>
+  <data name="Ai_Action_Summary" xml:space="preserve"><value>总结</value></data>
+  <data name="Ai_Action_Polish" xml:space="preserve"><value>润色</value></data>
+  <data name="Ai_Action_Explain" xml:space="preserve"><value>解释</value></data>
+  <data name="Engine_Bing" xml:space="preserve"><value>必应</value></data>
+  <data name="Engine_Baidu" xml:space="preserve"><value>百度</value></data>
+  <data name="Engine_Bilibili" xml:space="preserve"><value>哔哩哔哩</value></data>
   <data name="Screenshot_Title" xml:space="preserve"><value>截图</value></data>
   <data name="Module_Screenshot_Description" xml:space="preserve"><value>冻结屏幕后框选区域或吸附窗口，标注后复制、保存，或贴在屏幕上</value></data>
   <data name="Module_Screenshot_WithAi" xml:space="preserve"><value>截完可以直接「识别图片」</value></data>
   <data name="Module_Screenshot_WithClipboard" xml:space="preserve"><value>复制的截图进剪贴板历史，来源记「截图」</value></data>
-  <data name="Settings_Screenshot_Description" xml:space="preserve"><value>热键、保存位置</value></data>
+  <data name="Settings_Screenshot_Description" xml:space="preserve"><value>热键、识别与取色、美化、贴图、保存位置</value></data>
   <data name="Settings_Screenshot_HotkeyDescription" xml:space="preserve"><value>按下冻结屏幕开始截图；不需要截图可以在「能力」页停用</value></data>
   <data name="Settings_Screenshot_Entries" xml:space="preserve"><value>其他入口</value></data>
-  <data name="Settings_Screenshot_EntriesDescription" xml:space="preserve"><value>托盘菜单「截图」、启动器输入「截图」、超级面板常用面板、手势命令「截图」</value></data>
+  <data name="Settings_Screenshot_EntriesDescription" xml:space="preserve"><value>托盘菜单「截图」「延时截图」、启动器输入「截图」「延时截图」、超级面板常用面板、手势命令「截图」</value></data>
   <data name="Settings_Screenshot_Save" xml:space="preserve"><value>保存</value></data>
   <data name="Settings_Screenshot_Folder" xml:space="preserve"><value>保存到</value></data>
-  <data name="Settings_Screenshot_FolderDescription" xml:space="preserve"><value>截图里按 Ctrl+S 存成 PNG，文件名带日期和时间</value></data>
+  <data name="Settings_Screenshot_FolderDescription" xml:space="preserve"><value>截图中按 Ctrl+S 保存为 PNG，动图贴图保存为 GIF；文件名带日期和时间</value></data>
   <data name="Settings_Screenshot_DefaultFolder" xml:space="preserve"><value>图片\Pane 截图</value></data>
   <data name="Screenshot_Drag" xml:space="preserve"><value>拖动</value></data>
   <data name="Screenshot_Click" xml:space="preserve"><value>单击</value></data>
@@ -2146,4 +2157,233 @@
   <data name="Screenshot_Opacity" xml:space="preserve"><value>透明度</value></data>
   <data name="Screenshot_ResetSize" xml:space="preserve"><value>恢复原始大小</value></data>
   <data name="Screenshot_FromScreenshot" xml:space="preserve"><value>来自截图</value></data>
+  <data name="Launcher_ExpandSection" xml:space="preserve"><value>展开 {0} 项</value></data>
+  <data name="Launcher_ExpandTarget" xml:space="preserve"><value>展开「{0}」</value></data>
+  <data name="Launcher_Expand" xml:space="preserve"><value>展开</value></data>
+  <data name="Launcher_FoldHint" xml:space="preserve"><value>折叠此板块</value></data>
+  <data name="Launcher_UnfoldHint" xml:space="preserve"><value>展开此板块</value></data>
+  <data name="Settings_Launcher_Sections" xml:space="preserve"><value>搜索结果板块</value></data>
+  <data name="Settings_Launcher_SectionsDescription" xml:space="preserve"><value>折叠的板块只显示名称，点击名称或在「展开」一行按 Enter 展开，仅本次打开有效；隐藏的板块不再搜索。直达、定时、终端和关键字搜索不受影响</value></data>
+  <data name="Settings_Launcher_SectionShown" xml:space="preserve"><value>显示</value></data>
+  <data name="Settings_Launcher_SectionCollapsed" xml:space="preserve"><value>折叠</value></data>
+  <data name="Settings_Launcher_SectionHidden" xml:space="preserve"><value>隐藏</value></data>
+  <data name="Settings_Launcher_SectionSettings" xml:space="preserve"><value>系统设置</value></data>
+  <data name="Settings_Launcher_SectionCalcDescription" xml:space="preserve"><value>输入算式时显示计算结果</value></data>
+  <data name="Settings_Launcher_SectionAppsDescription" xml:space="preserve"><value>应用和命令，常用的排在前面</value></data>
+  <data name="Settings_Launcher_SectionSettingsDescription" xml:space="preserve"><value>Windows 设置和控制面板中的项目</value></data>
+  <data name="Settings_Launcher_SectionActionsDescription" xml:space="preserve"><value>翻译、问 AI、网页搜索等；折叠时 Alt+数字仍可直接使用</value></data>
+  <data name="Settings_Launcher_SectionFilesDescription" xml:space="preserve"><value>常用文件和 Everything 的搜索结果</value></data>
+  <data name="Settings_Launcher_SectionNotesDescription" xml:space="preserve"><value>匹配的备忘录</value></data>
+  <data name="Clipboard_PinToScreen" xml:space="preserve"><value>贴到屏幕</value></data>
+  <data name="Clipboard_NextFilter" xml:space="preserve"><value>下一个筛选</value></data>
+  <data name="Clipboard_PrevFilter" xml:space="preserve"><value>上一个筛选</value></data>
+  <data name="Settings_Clipboard_Width" xml:space="preserve"><value>面板宽度</value></data>
+  <data name="Settings_Clipboard_WidthDescription" xml:space="preserve"><value>当前为 {0}</value></data>
+  <data name="Settings_Clipboard_HeightFit" xml:space="preserve"><value>随内容</value></data>
+  <data name="Settings_Clipboard_HeightFixed" xml:space="preserve"><value>固定</value></data>
+  <data name="Settings_Clipboard_HeightFitDescription" xml:space="preserve"><value>条目少时变矮，最高 {0}；拖动面板上下边缘调整最高高度</value></data>
+  <data name="Settings_Clipboard_HeightFixedDescription" xml:space="preserve"><value>当前为 {0}；拖动面板上下边缘调整</value></data>
+  <data name="Settings_ClipKey_Group" xml:space="preserve"><value>面板快捷键</value></data>
+  <data name="Settings_ClipKey_GroupNote" xml:space="preserve"><value>只在剪贴板面板中生效。↑↓、Enter、Esc、Alt+1～9 固定不变；清除后该操作只能从操作列表或按钮执行</value></data>
+  <data name="Settings_ClipKey_PlainPaste" xml:space="preserve"><value>粘贴为纯文本或路径</value></data>
+  <data name="Settings_ClipKey_Pin" xml:space="preserve"><value>固定或取消固定</value></data>
+  <data name="Settings_ClipKey_ResetAll" xml:space="preserve"><value>全部快捷键</value></data>
+  <data name="Settings_ClipKey_NoWin" xml:space="preserve"><value>Win 组合键由系统使用，请换一个组合</value></data>
+  <data name="Settings_ClipKey_Fixed" xml:space="preserve"><value>{0} 是固定按键，请换一个组合</value></data>
+  <data name="Settings_ClipKey_QuickPaste" xml:space="preserve"><value>Alt+1～9 用于快速粘贴，请换一个组合</value></data>
+  <data name="Settings_ClipKey_EditKey" xml:space="preserve"><value>{0} 用于编辑搜索框，请换一个组合</value></data>
+  <data name="Settings_ClipKey_NeedsModifier" xml:space="preserve"><value>会影响打字搜索，请加上 Ctrl 或 Alt</value></data>
+  <data name="Settings_ClipKey_Duplicate" xml:space="preserve"><value>已用于「{0}」</value></data>
+  <data name="Settings_Screenshot_PinHotkey" xml:space="preserve"><value>贴图热键</value></data>
+  <data name="Settings_Screenshot_PinHotkeyUnset" xml:space="preserve"><value>未设置；设置后可将剪贴板中的图片贴到屏幕</value></data>
+  <data name="Settings_Screenshot_PinHotkeyDescription" xml:space="preserve"><value>将剪贴板中的图片贴到屏幕；截图时按下等同于「贴图」</value></data>
+  <data name="Screenshot_PinNothing" xml:space="preserve"><value>剪贴板中没有可贴的内容</value></data>
+  <data name="Screenshot_CopyText" xml:space="preserve"><value>复制文字</value></data>
+  <data name="Screenshot_CopyColor" xml:space="preserve"><value>复制色值</value></data>
+  <data name="Screenshot_Rotate" xml:space="preserve"><value>旋转</value></data>
+  <data name="Screenshot_RotateLeft" xml:space="preserve"><value>向左旋转</value></data>
+  <data name="Screenshot_RotateRight" xml:space="preserve"><value>向右旋转</value></data>
+  <data name="Screenshot_FlipHorizontal" xml:space="preserve"><value>水平翻转</value></data>
+  <data name="Screenshot_FlipVertical" xml:space="preserve"><value>垂直翻转</value></data>
+  <data name="Screenshot_Group" xml:space="preserve"><value>分组</value></data>
+  <data name="Screenshot_GroupN" xml:space="preserve"><value>分组 {0}</value></data>
+  <data name="Screenshot_NoGroup" xml:space="preserve"><value>不分组</value></data>
+  <data name="Screenshot_PassThrough" xml:space="preserve"><value>鼠标穿透</value></data>
+  <data name="Screenshot_PassThroughOn" xml:space="preserve"><value>贴图已可穿透，可在托盘菜单中取消</value></data>
+  <data name="Screenshot_PassThroughOff" xml:space="preserve"><value>已取消贴图穿透</value></data>
+  <data name="Screenshot_Fold" xml:space="preserve"><value>折叠为缩略图</value></data>
+  <data name="Screenshot_HideAllPins" xml:space="preserve"><value>隐藏全部贴图</value></data>
+  <data name="Screenshot_ShowAllPins" xml:space="preserve"><value>显示全部贴图</value></data>
+  <data name="Screenshot_CloseAllPins" xml:space="preserve"><value>关闭全部贴图</value></data>
+  <data name="Screenshot_TextCopied" xml:space="preserve"><value>已复制文字</value></data>
+  <data name="Screenshot_NoPins" xml:space="preserve"><value>暂无贴图</value></data>
+  <data name="Screenshot_PinsHiddenNotice" xml:space="preserve"><value>已隐藏全部贴图，可在托盘菜单中显示</value></data>
+  <data name="Screenshot_PinsClosed" xml:space="preserve"><value>已关闭 {0} 张贴图</value></data>
+  <data name="Screenshot_NothingToRestore" xml:space="preserve"><value>暂无可恢复的贴图</value></data>
+  <data name="Screenshot_RestorePins" xml:space="preserve"><value>恢复关闭的贴图</value></data>
+  <data name="Screenshot_TextUnavailable" xml:space="preserve"><value>无法识别文字，请改用「识别图片」</value></data>
+  <data name="Screenshot_NoText" xml:space="preserve"><value>未识别到文字</value></data>
+  <data name="Screenshot_LivePin" xml:space="preserve"><value>实时贴图</value></data>
+  <data name="Screenshot_LiveUnavailable" xml:space="preserve"><value>无法实时贴图此窗口</value></data>
+  <data name="Screenshot_Countdown" xml:space="preserve"><value>{0} 秒后截图，按 Esc 取消</value></data>
+  <data name="Screenshot_DelayCancelled" xml:space="preserve"><value>已取消延时截图</value></data>
+  <data name="Screenshot_Beautify" xml:space="preserve"><value>美化</value></data>
+  <data name="Screenshot_Rounded" xml:space="preserve"><value>圆角</value></data>
+  <data name="Screenshot_Shadow" xml:space="preserve"><value>阴影</value></data>
+  <data name="Screenshot_Watermark" xml:space="preserve"><value>水印</value></data>
+  <data name="Screenshot_WatermarkTip" xml:space="preserve"><value>水印：{0}</value></data>
+  <data name="Screenshot_WatermarkUnset" xml:space="preserve"><value>请先在设置中填写水印文字</value></data>
+  <data name="Screenshot_BackgroundNone" xml:space="preserve"><value>无背景</value></data>
+  <data name="Screenshot_BackgroundMist" xml:space="preserve"><value>雾蓝</value></data>
+  <data name="Screenshot_BackgroundTeal" xml:space="preserve"><value>青碧</value></data>
+  <data name="Screenshot_BackgroundSunset" xml:space="preserve"><value>暮橙</value></data>
+  <data name="Screenshot_BackgroundGraphite" xml:space="preserve"><value>石墨</value></data>
+  <data name="Screenshot_BackgroundCloud" xml:space="preserve"><value>云白</value></data>
+  <data name="Screenshot_FormatChanged" xml:space="preserve"><value>颜色格式：{0}</value></data>
+  <data name="Screenshot_FormatCustom" xml:space="preserve"><value>自定义</value></data>
+  <data name="Screenshot_HintFormat" xml:space="preserve"><value>切换格式</value></data>
+  <data name="Screenshot_HintLast" xml:space="preserve"><value>上次截图</value></data>
+  <data name="Screenshot_SizeShrunk" xml:space="preserve"><value>超出屏幕，已缩小为 {0} × {1}</value></data>
+  <data name="Screenshot_Width" xml:space="preserve"><value>宽</value></data>
+  <data name="Screenshot_Height" xml:space="preserve"><value>高</value></data>
+  <data name="Screenshot_LastSelection" xml:space="preserve"><value>上次选区</value></data>
+  <data name="Screenshot_Presets" xml:space="preserve"><value>预设</value></data>
+  <data name="Screenshot_SavePreset" xml:space="preserve"><value>存为预设</value></data>
+  <data name="Screenshot_PresetSaved" xml:space="preserve"><value>已存为预设</value></data>
+  <data name="Screenshot_Restored" xml:space="preserve"><value>已恢复上次截图，可继续修改标注</value></data>
+  <data name="Screenshot_RestoreMonitorChanged" xml:space="preserve"><value>显示器已变化，无法恢复上次截图</value></data>
+  <data name="Screenshot_QrCopied" xml:space="preserve"><value>已复制二维码内容</value></data>
+  <data name="Screenshot_QrOpened" xml:space="preserve"><value>已在浏览器中打开 {0}</value></data>
+  <data name="Tray_DelayScreenshot" xml:space="preserve"><value>延时截图</value></data>
+  <data name="Tray_PinCount" xml:space="preserve"><value>{0} 张</value></data>
+  <data name="Tray_ReleasePassThrough" xml:space="preserve"><value>取消全部穿透</value></data>
+  <data name="Tray_PinGroupTip" xml:space="preserve"><value>显示或隐藏分组 {0}</value></data>
+  <data name="Settings_Screenshot_DelayHotkey" xml:space="preserve"><value>延时截图热键</value></data>
+  <data name="Settings_Screenshot_DelayHotkeyUnset" xml:space="preserve"><value>未设置；也可从托盘菜单或启动器使用延时截图</value></data>
+  <data name="Settings_Screenshot_DelayHotkeyDescription" xml:space="preserve"><value>倒计时结束后开始截图；倒计时中再按一次取消，按截图热键立即截图</value></data>
+  <data name="Settings_Screenshot_Delay" xml:space="preserve"><value>倒计时</value></data>
+  <data name="Settings_Screenshot_DelayDescription" xml:space="preserve"><value>延时截图等待的时间，便于截取菜单或悬停提示</value></data>
+  <data name="Settings_Screenshot_Seconds" xml:space="preserve"><value>{0} 秒</value></data>
+  <data name="Settings_Screenshot_Recognize" xml:space="preserve"><value>识别与取色</value></data>
+  <data name="Settings_Screenshot_DetectQr" xml:space="preserve"><value>自动识别二维码</value></data>
+  <data name="Settings_Screenshot_DetectQrDescription" xml:space="preserve"><value>框选后在本机识别选区中的二维码，可直接打开链接或复制内容</value></data>
+  <data name="Settings_Screenshot_ColorFormat" xml:space="preserve"><value>颜色格式</value></data>
+  <data name="Settings_Screenshot_ColorFormatDescription" xml:space="preserve"><value>放大镜显示和按 C 复制的格式；截图时按 Tab 也可切换</value></data>
+  <data name="Settings_Screenshot_Template" xml:space="preserve"><value>自定义格式</value></data>
+  <data name="Settings_Screenshot_TemplateDescription" xml:space="preserve"><value>可用 {r} {g} {b}（0～255）、{R} {G} {B}（十六进制）、{h} {s} {l}（HSL）、{L} {a} {bb}（Oklab）；大括号本身写成 {{ 或 }}</value></data>
+  <data name="Settings_Screenshot_TemplateUnknown" xml:space="preserve"><value>无法识别占位符「{0}」</value></data>
+  <data name="Settings_Screenshot_TemplateUnclosed" xml:space="preserve"><value>大括号未成对，大括号本身请写成 {{ 或 }}</value></data>
+  <data name="Settings_Screenshot_Beautify" xml:space="preserve"><value>美化</value></data>
+  <data name="Settings_Screenshot_WatermarkText" xml:space="preserve"><value>水印文字</value></data>
+  <data name="Settings_Screenshot_WatermarkTextDescription" xml:space="preserve"><value>在截图工具条「美化」中开启水印后，复制和保存的截图将带有此文字</value></data>
+  <data name="Settings_Screenshot_WatermarkPlaceholder" xml:space="preserve"><value>填写水印文字</value></data>
+  <data name="Settings_Screenshot_WatermarkTiled" xml:space="preserve"><value>铺满水印</value></data>
+  <data name="Settings_Screenshot_WatermarkTiledDescription" xml:space="preserve"><value>开启后水印斜向铺满整张图，关闭时只在右下角</value></data>
+  <data name="Settings_Screenshot_PinsToggleHotkey" xml:space="preserve"><value>隐藏或显示全部贴图</value></data>
+  <data name="Settings_Screenshot_PinPassThroughHotkey" xml:space="preserve"><value>取消贴图穿透</value></data>
+  <data name="Settings_Screenshot_PinsUnset" xml:space="preserve"><value>未设置；也可从托盘菜单使用</value></data>
+  <data name="Settings_Screenshot_PinsToggleDescription" xml:space="preserve"><value>隐藏全部贴图，再按一次全部显示</value></data>
+  <data name="Settings_Screenshot_PinRestoreDescription" xml:space="preserve"><value>恢复最近关闭的一张或一批贴图，10 分钟内有效</value></data>
+  <data name="Settings_Screenshot_PinPassThroughDescription" xml:space="preserve"><value>将已开启鼠标穿透的贴图全部恢复为可点击</value></data>
+  <data name="Launcher_Group_RecentFiles" xml:space="preserve"><value>最近文件</value></data>
+  <data name="Launcher_AllRecentFiles" xml:space="preserve"><value>在文件窗口中查看全部最近文件</value></data>
+  <data name="Launcher_ViewRecentInFiles" xml:space="preserve"><value>在文件窗口中查看最近文件</value></data>
+  <data name="Launcher_CommandRecentFiles" xml:space="preserve"><value>最近文件</value></data>
+  <data name="Launcher_NewWindow" xml:space="preserve"><value>打开新窗口</value></data>
+  <data name="Common_CopyFile" xml:space="preserve"><value>复制文件</value></data>
+  <data name="Common_CopyFolder" xml:space="preserve"><value>复制文件夹</value></data>
+  <data name="Common_Copied" xml:space="preserve"><value>已复制</value></data>
+  <data name="Files_CopyMissing" xml:space="preserve"><value>文件已不存在</value></data>
+  <data name="Files_RecentCount" xml:space="preserve"><value>最近打开的 {0:N0} 项</value></data>
+  <data name="Files_RecentEmpty" xml:space="preserve"><value>暂无最近打开的文件
+输入文件名的一部分开始搜索</value></data>
+  <data name="Files_SortOpened" xml:space="preserve"><value>按打开时间</value></data>
+  <data name="Settings_Launcher_HomeRecentFiles" xml:space="preserve"><value>在首页显示最近文件</value></data>
+  <data name="Settings_Launcher_HomeRecentFilesDescription" xml:space="preserve"><value>未输入时在应用下方列出最近打开过的文件，来源为 Windows 的最近使用记录，数量与「文件最多显示」一致</value></data>
+  <data name="Settings_Launcher_SwitchToWindow" xml:space="preserve"><value>优先切换到已打开的窗口</value></data>
+  <data name="Settings_Launcher_SwitchToWindowDescription" xml:space="preserve"><value>应用在任务栏中已有窗口（含最小化的窗口）时，还原并切换到该窗口。按 Ctrl+K 或右键选择「打开新窗口」可另行打开</value></data>
+  <data name="Settings_Gestures_SwitchToWindow" xml:space="preserve"><value>优先切换到已打开的窗口</value></data>
+  <data name="Settings_Gestures_SwitchToWindowDescription" xml:space="preserve"><value>程序在任务栏中已有窗口（含最小化的窗口）时，还原并切换到该窗口</value></data>
+  <data name="Screenshot_LongShot" xml:space="preserve"><value>长截图</value></data>
+  <data name="Screenshot_LongShotDisabled" xml:space="preserve"><value>长截图（有标注时不可用）</value></data>
+  <data name="Screenshot_Record" xml:space="preserve"><value>录屏</value></data>
+  <data name="Screenshot_RecordDisabled" xml:space="preserve"><value>录屏（有标注时不可用）</value></data>
+  <data name="Screenshot_LongShotCancelHint" xml:space="preserve"><value>取消（Esc）</value></data>
+  <data name="Screenshot_LongShotAuto" xml:space="preserve"><value>自动滚动</value></data>
+  <data name="Screenshot_LongShotAutoStop" xml:space="preserve"><value>停止自动滚动</value></data>
+  <data name="Screenshot_LongShotAutoResume" xml:space="preserve"><value>继续自动滚动</value></data>
+  <data name="Screenshot_LongShotReady" xml:space="preserve"><value>滚动窗口内容开始拼接</value></data>
+  <data name="Screenshot_LongShotStitching" xml:space="preserve"><value>正在拼接</value></data>
+  <data name="Screenshot_LongShotAutoScrolling" xml:space="preserve"><value>正在自动滚动，移动鼠标可暂停</value></data>
+  <data name="Screenshot_LongShotAutoPaused" xml:space="preserve"><value>已暂停自动滚动</value></data>
+  <data name="Screenshot_LongShotMismatch" xml:space="preserve"><value>无法拼接，请往回滚动</value></data>
+  <data name="Screenshot_LongShotTooFast" xml:space="preserve"><value>滚动过快，请往回滚动后放慢</value></data>
+  <data name="Screenshot_LongShotBottom" xml:space="preserve"><value>已到底部</value></data>
+  <data name="Screenshot_LongShotLimit" xml:space="preserve"><value>已达到长度上限，已停止拼接</value></data>
+  <data name="Screenshot_LongShotSourceLost" xml:space="preserve"><value>无法继续采集，已停止拼接</value></data>
+  <data name="Screenshot_LongShotAutoBlocked" xml:space="preserve"><value>无法自动滚动此窗口，请手动滚动</value></data>
+  <data name="Screenshot_LongShotTooBig" xml:space="preserve"><value>图片过长，请保存为文件</value></data>
+  <data name="Screenshot_LongShotCopied" xml:space="preserve"><value>已复制长截图 {0} × {1}</value></data>
+  <data name="Screenshot_LongShotCancelled" xml:space="preserve"><value>已取消长截图</value></data>
+  <data name="Screenshot_HintRecordSelect" xml:space="preserve"><value>框选录制区域</value></data>
+  <data name="Screenshot_HintRecordWindow" xml:space="preserve"><value>选中窗口或整个屏幕</value></data>
+  <data name="Screenshot_HintRecordStart" xml:space="preserve"><value>直接开始录制</value></data>
+  <data name="Screenshot_RecordStart" xml:space="preserve"><value>开始录制</value></data>
+  <data name="Screenshot_RecordSystemAudio" xml:space="preserve"><value>系统声音</value></data>
+  <data name="Screenshot_RecordSystemAudioHint" xml:space="preserve"><value>录制电脑播放的声音</value></data>
+  <data name="Screenshot_RecordMicrophone" xml:space="preserve"><value>麦克风</value></data>
+  <data name="Screenshot_RecordMicrophoneHint" xml:space="preserve"><value>录制麦克风的声音</value></data>
+  <data name="Screenshot_RecordNoAudioInGif" xml:space="preserve"><value>GIF 不含声音</value></data>
+  <data name="Screenshot_RecordInput" xml:space="preserve"><value>键鼠</value></data>
+  <data name="Screenshot_RecordInputHint" xml:space="preserve"><value>键鼠回显：在画面中显示鼠标点击和组合键</value></data>
+  <data name="Screenshot_RecordNoMp4" xml:space="preserve"><value>系统缺少视频编码组件，无法录制 MP4</value></data>
+  <data name="Screenshot_RecordCountdown" xml:space="preserve"><value>秒后开始录制</value></data>
+  <data name="Screenshot_RecordStop" xml:space="preserve"><value>停止</value></data>
+  <data name="Screenshot_RecordStopHint" xml:space="preserve"><value>停止并保存</value></data>
+  <data name="Screenshot_RecordPause" xml:space="preserve"><value>暂停</value></data>
+  <data name="Screenshot_RecordResume" xml:space="preserve"><value>继续</value></data>
+  <data name="Screenshot_RecordPaused" xml:space="preserve"><value>已暂停 {0}</value></data>
+  <data name="Screenshot_RecordDiscard" xml:space="preserve"><value>放弃录制</value></data>
+  <data name="Screenshot_RecordDiscardConfirm" xml:space="preserve"><value>再次点击放弃录制</value></data>
+  <data name="Screenshot_RecordSaving" xml:space="preserve"><value>正在保存…</value></data>
+  <data name="Screenshot_RecordCopyFile" xml:space="preserve"><value>复制文件</value></data>
+  <data name="Screenshot_RecordFileCopied" xml:space="preserve"><value>已复制文件</value></data>
+  <data name="Screenshot_RecordCancelled" xml:space="preserve"><value>已取消录制</value></data>
+  <data name="Screenshot_RecordDiscarded" xml:space="preserve"><value>已放弃录制</value></data>
+  <data name="Screenshot_RecordGifLimit" xml:space="preserve"><value>GIF 最长 60 秒，已停止录制</value></data>
+  <data name="Screenshot_RecordMp4Limit" xml:space="preserve"><value>已录满 2 小时，已停止录制</value></data>
+  <data name="Screenshot_RecordDiskLow" xml:space="preserve"><value>磁盘空间不足，已停止录制</value></data>
+  <data name="Screenshot_RecordSourceClosed" xml:space="preserve"><value>窗口已关闭，已停止录制</value></data>
+  <data name="Screenshot_RecordInterrupted" xml:space="preserve"><value>录制意外中断，已保存中断前的内容</value></data>
+  <data name="Screenshot_RecordSystemAudioUnavailable" xml:space="preserve"><value>无法录制系统声音，画面照常录制</value></data>
+  <data name="Screenshot_RecordMicrophoneUnavailable" xml:space="preserve"><value>无法使用麦克风，画面照常录制</value></data>
+  <data name="Tray_StopRecording" xml:space="preserve"><value>停止录制</value></data>
+  <data name="Settings_Screenshot_Capture" xml:space="preserve"><value>长截图与录屏</value></data>
+  <data name="Settings_Screenshot_RecordHotkey" xml:space="preserve"><value>录屏热键</value></data>
+  <data name="Settings_Screenshot_RecordHotkeyUnset" xml:space="preserve"><value>未设置；也可从托盘菜单或启动器开始录屏</value></data>
+  <data name="Settings_Screenshot_RecordHotkeyDescription" xml:space="preserve"><value>框选区域后开始录制；录制中再按一次停止并保存</value></data>
+  <data name="Settings_Screenshot_RecordFormat" xml:space="preserve"><value>录屏格式</value></data>
+  <data name="Settings_Screenshot_RecordFormatDescription" xml:space="preserve"><value>MP4 画质好、文件小；GIF 可直接在聊天中播放，最长 60 秒</value></data>
+  <data name="Settings_Screenshot_Fps" xml:space="preserve"><value>MP4 帧率</value></data>
+  <data name="Settings_Screenshot_FpsDescription" xml:space="preserve"><value>30 帧更流畅，15 帧文件更小</value></data>
+  <data name="Settings_Screenshot_FpsValue" xml:space="preserve"><value>{0} 帧</value></data>
+  <data name="Settings_Screenshot_GifQuality" xml:space="preserve"><value>GIF 画质</value></data>
+  <data name="Settings_Screenshot_GifQualityDescription" xml:space="preserve"><value>清晰：长边 1280、15 帧；标准：长边 960、10 帧；小文件：长边 640、8 帧。区域更大时等比缩小</value></data>
+  <data name="Settings_Screenshot_GifClear" xml:space="preserve"><value>清晰</value></data>
+  <data name="Settings_Screenshot_GifStandard" xml:space="preserve"><value>标准</value></data>
+  <data name="Settings_Screenshot_GifSmall" xml:space="preserve"><value>小文件</value></data>
+  <data name="Settings_Screenshot_RecordCountdown" xml:space="preserve"><value>开始前倒计时</value></data>
+  <data name="Settings_Screenshot_RecordCountdownDescription" xml:space="preserve"><value>点击「开始录制」后等待的时间，倒计时中按 Esc 取消</value></data>
+  <data name="Settings_Screenshot_NoCountdown" xml:space="preserve"><value>不倒计时</value></data>
+  <data name="Settings_Screenshot_RecordCursor" xml:space="preserve"><value>录制鼠标指针</value></data>
+  <data name="Settings_Screenshot_RecordCursorDescription" xml:space="preserve"><value>关闭后画面中不显示鼠标指针</value></data>
+  <data name="Settings_Screenshot_ShowInput" xml:space="preserve"><value>键鼠回显</value></data>
+  <data name="Settings_Screenshot_ShowInputDescription" xml:space="preserve"><value>在画面中显示鼠标点击和带 Ctrl、Alt、Win 的组合键，不显示输入的文字；录屏条中也可切换</value></data>
+  <data name="Settings_Screenshot_SystemAudio" xml:space="preserve"><value>录制系统声音</value></data>
+  <data name="Settings_Screenshot_Microphone" xml:space="preserve"><value>录制麦克风</value></data>
+  <data name="Settings_Screenshot_AudioDescription" xml:space="preserve"><value>仅 MP4 生效；录屏条中也可切换</value></data>
+  <data name="Settings_Screenshot_LongShotTrim" xml:space="preserve"><value>长截图自动裁剪边缘</value></data>
+  <data name="Settings_Screenshot_LongShotTrimDescription" xml:space="preserve"><value>去除两侧的空白和滚动条</value></data>
+  <data name="Settings_Screenshot_RecordFolder" xml:space="preserve"><value>录屏保存到</value></data>
+  <data name="Settings_Screenshot_DefaultRecordFolder" xml:space="preserve"><value>视频\Pane 录屏</value></data>
 </root>

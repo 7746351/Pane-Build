@@ -48,12 +48,18 @@ internal static class Program
                     var op = new JsonObject { ["path"] = path, ["size"] = stamp.Size, ["sha256"] = stamp.Sha256 };
                     var file = Path.Combine(target, path);
                     string delta = Path.Combine(work, "diff");
+                    const long IgnoreFileSizeLimit = 0x20000; // DELTA_FLAG_IGNORE_FILE_SIZE_LIMIT (1 << 17)
                     bool useDelta = false;
                     if (source != null)
                     {
                         File.Delete(delta);
-                        if (!CreateDeltaW(15, 0, 0, Path.Combine(baseline, path), file, null, null, default, 0, 0, delta))
-                            throw new IOException("无法生成差分：" + path, Marshal.GetLastWin32Error());
+                        string baseFile = Path.Combine(baseline, path);
+                        if (!CreateDeltaW(15, 0, 0, baseFile, file, null, null, default, 0, 0, delta))
+                        {
+                            // 单文件超过 32 MiB 默认上限时带 IGNORE_FILE_SIZE_LIMIT 重试；实测已发布客户端 ApplyDeltaW(0) 可正常还原。
+                            if (!CreateDeltaW(15, IgnoreFileSizeLimit, 0, baseFile, file, null, null, default, 0, 0, delta))
+                                throw new IOException("无法生成差分：" + path, Marshal.GetLastWin32Error());
+                        }
                         using var compressed = new MemoryStream();
                         using (var deflate = new DeflateStream(compressed, CompressionLevel.Optimal, true))
                         using (var input = File.OpenRead(file)) input.CopyTo(deflate);

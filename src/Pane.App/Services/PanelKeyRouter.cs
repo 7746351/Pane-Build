@@ -34,6 +34,20 @@ internal sealed class PanelKeyRouter : IPanelKeyRouter, IDisposable
         if (window == 0) Native.UnregisterClassW(className, wc.instance);
         return window != 0;
     }
+    [StructLayout(LayoutKind.Sequential)]
+    readonly struct Chord(PanelKeyBinding binding)
+    {
+        public readonly int Action = (int)binding.Key + 1;
+        public readonly int Modifiers = (int)binding.Modifiers;
+        public readonly int Vk = binding.VirtualKey;
+    }
+    public unsafe void SetBindings(IReadOnlyList<PanelKeyBinding> bindings)
+    {
+        if (disposed) return;
+        var chords = bindings.Select(binding => new Chord(binding)).ToArray();
+        fixed (Chord* pointer = chords) PanePanelKeysBind(pointer, chords.Length);
+        started = true;
+    }
     public bool Begin(nint target, bool sendEnabled)
         => Begin(target, sendEnabled ? PanelKeyMode.ClipboardWithSend : PanelKeyMode.Clipboard);
     public bool Begin(nint target, PanelKeyMode mode)
@@ -53,7 +67,7 @@ internal sealed class PanelKeyRouter : IPanelKeyRouter, IDisposable
             if (!disposed && w == generation && Active)
             {
                 int value = (int)l, key = (value & 255) - 1;
-                if (key >= 0 && key <= (int)PanelKey.PinPanel) Pressed?.Invoke(this, new((PanelKey)key, value >> 8));
+                if (key >= 0 && key <= (int)PanelKey.PinToScreen) Pressed?.Invoke(this, new((PanelKey)key, value >> 8));
             }
             return 0;
         }
@@ -69,6 +83,7 @@ internal sealed class PanelKeyRouter : IPanelKeyRouter, IDisposable
     }
     // 现有退出路径没有逐个 StopAsync；退出事件仅释放原生资源，不跨线程销毁 UI 窗口。
     void ProcessExit(object? sender, EventArgs args) { if (started) { PanePanelKeysDispose(); started = false; } }
+    [DllImport("Pane.Native.dll")] static extern unsafe void PanePanelKeysBind(Chord* chords, int count);
     [DllImport("Pane.Native.dll")] static extern int PanePanelKeysBegin(nint recipient, uint message, nuint generation, int mode);
     [DllImport("Pane.Native.dll")] static extern void PanePanelKeysEnd();
     [DllImport("Pane.Native.dll")] static extern void PanePanelKeysReplay();

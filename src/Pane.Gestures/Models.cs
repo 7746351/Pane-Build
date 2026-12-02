@@ -44,7 +44,10 @@ public enum WindowAction { MaximizeRestore, Minimize, Close, ToggleTopmost, Snap
 public sealed record VolumeCommand(VolumeAction Action, int Step) : GestureCommand;
 public enum VolumeAction { Up, Down, ToggleMute, WheelAdjust }                              // WheelAdjust 为修饰感知
 public sealed record TaskSwitchCommand : GestureCommand;                                    // 修饰感知
-public sealed record OpenCommand(string Target) : GestureCommand;                           // 程序、文件或网址
+// 程序、文件或网址。SwitchToWindow（设计加，2026-12-02，PANE-32，issue 106，任务 180）：目标是程序（.exe、指向程序的快捷方式、
+// shell:AppsFolder 应用）且它在任务栏中已有窗口（含最小化）时，还原并切换到该窗口，不再打开新的；已在前台时轮换到它的下一个窗口（同应用快捷键 122）。
+// 目标是文件、网址时不起作用。默认 true（用户定：新建的和升级前已有的手势都开，旧配置没有这个字段时读成 true）
+public sealed record OpenCommand(string Target, bool SwitchToWindow = true) : GestureCommand;
 public sealed record PauseGesturesCommand : GestureCommand;
 public sealed record ScreenshotCommand : GestureCommand;
 public sealed record DoNothingCommand : GestureCommand;

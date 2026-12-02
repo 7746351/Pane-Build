@@ -11,6 +11,8 @@ internal sealed partial class LauncherSearch
     sealed class SelectionBatch(string? query)
     {
         public string? Query { get; } = query;
+        public string[]? RankedIds;
+        public Task<LauncherItemKind?>? FileCheck;
         public HashSet<string> Ids { get; } = new(StringComparer.Ordinal);
     }
     volatile SelectionBatch currentBatch = new(null);
@@ -34,7 +36,7 @@ internal sealed partial class LauncherSearch
     }
 
     static bool CanLearn(LauncherItem row) => row.Group is LauncherGroups.Applications or LauncherGroups.Settings
-        or LauncherGroups.Favorites or LauncherGroups.Files or LauncherGroups.Commands or LauncherGroups.Best;
+        or LauncherGroups.Favorites or LauncherGroups.Files or LauncherGroups.Commands;
 
     string? SelectionQuery(LauncherItem item)
     {
@@ -49,36 +51,33 @@ internal sealed partial class LauncherSearch
         if (query != null && store.Current.Launcher.LearnSelections) SearchMemory.Record(query, item.Id);
     }
 
-    async Task<LauncherItem[]> ApplyLearningAsync(LauncherItem[] rows, SelectionBatch batch, SourceContext context, bool final, CancellationToken token)
+    async Task<(LauncherItem[] Rows, string? Preferred)> ApplyLearningAsync(LauncherItem[] rows, SelectionBatch batch, SourceContext context, CancellationToken token)
     {
         var query = batch.Query;
         if (query == null || !store.Current.Launcher.LearnSelections ||
             rows.Any(r => r.Group is LauncherGroups.Calculation or LauncherGroups.Direct ||
-                r.Group == LauncherGroups.Timer && r.Id != "power:panel")) return rows;
+                r.Group == LauncherGroups.Timer && r.Id != "power:panel")) return (rows, null);
 
-        var ranked = SearchMemory.Ranked(query);
+        string? preferred = null;
+        var ranked = batch.RankedIds ??= SearchMemory.Ranked(query);
         if (ranked.Length > 0)
         {
             string id = ranked[0];
             var best = rows.FirstOrDefault(r => r.Id == id && CanLearn(r));
+            bool file = id.StartsWith("file:", StringComparison.Ordinal) || best?.Group == LauncherGroups.Favorites;
             if (context.Hidden(id)) best = null;
-            else if (id.StartsWith("file:", StringComparison.Ordinal) || best?.Group == LauncherGroups.Favorites)
-                best = final ? await CheckFileAsync(id, best, query, token).ConfigureAwait(false) : null;
+            else if (file && context.Settings.SectionMode(LauncherSectionKeys.Files) != LauncherSectionMode.Hidden)
+                best = await CheckFileAsync(batch, id, best, query, token).ConfigureAwait(false);
+            preferred = best?.Id;
+            if (best != null && !rows.Any(r => r.Id == id)) rows = [..rows, best];
 
-            // 所有其余项沿用来源顺序；同组中只把选中过的项前移。
+            // 保留来源分组顺序；存在检查失败的文件不能靠投票升到组首。
             int Rank(LauncherItem row)
             {
                 int position = Array.IndexOf(ranked, row.Id);
-                return position < 0 ? int.MaxValue : position;
+                return position < 0 || position == 0 && preferred == null ? int.MaxValue : position;
             }
-            rows = rows.Where(r => best == null || r.Id != best.Id).GroupBy(r => r.Group)
-                .SelectMany(g => g.OrderBy(Rank)).ToArray();
-            if (best != null)
-            {
-                int at = Array.FindIndex(rows, r => r.Group is not (LauncherGroups.Direct or LauncherGroups.Timer));
-                if (at < 0) at = rows.Length;
-                rows = [..rows[..at], best with { Group = LauncherGroups.Best }, ..rows[at..]];
-            }
+            rows = rows.GroupBy(r => r.Group).SelectMany(g => g.OrderBy(Rank)).ToArray();
         }
         for (int i = 0; i < rows.Length; i++)
         {
@@ -88,23 +87,29 @@ internal sealed partial class LauncherSearch
             selectionQueries.Add(rows[i], query);
         }
         lock (batch.Ids) batch.Ids.UnionWith(rows.Where(CanLearn).Select(row => row.Id));
-        return rows;
+        return (rows, preferred);
     }
 
-    async Task<LauncherItem?> CheckFileAsync(string id, LauncherItem? candidate, string query, CancellationToken token)
+    async Task<LauncherItem?> CheckFileAsync(SelectionBatch batch, string id, LauncherItem? candidate, string query, CancellationToken token)
     {
         string path = id[(id.IndexOf(':') + 1)..];
         string name = Path.GetFileName(path);
         if (candidate == null && (!Path.IsPathFullyQualified(path) || !name.Contains(query, StringComparison.OrdinalIgnoreCase))) return null;
+        var kind = await (batch.FileCheck ??= FileKindAsync(path, token)).ConfigureAwait(false);
+        if (kind == null) return null;
+        return candidate ?? new LauncherItem(id, kind.Value, LauncherGroups.Files, name, Path.GetDirectoryName(path) ?? "",
+            new(kind == LauncherItemKind.Folder ? "folder" : "doc"), FileSearch.Highlights(name, query));
+    }
+
+    async Task<LauncherItemKind?> FileKindAsync(string path, CancellationToken token)
+    {
         if (!pathChecks.Wait(0)) return null;
-        var check = Task.Run(() =>
+        var check = Task.Run<LauncherItemKind?>(() =>
         {
             try
             {
-                bool folder = Directory.Exists(path);
-                if (!folder && !File.Exists(path)) return null;
-                return candidate ?? new LauncherItem(id, folder ? LauncherItemKind.Folder : LauncherItemKind.File,
-                    LauncherGroups.Files, name, Path.GetDirectoryName(path) ?? "", new(folder ? "folder" : "doc"), FileSearch.Highlights(name, query));
+                if (Directory.Exists(path)) return LauncherItemKind.Folder;
+                return File.Exists(path) ? LauncherItemKind.File : null;
             }
             finally { pathChecks.Release(); }
         });

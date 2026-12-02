@@ -24,27 +24,27 @@ public sealed partial class ScreenshotOverlay
         bool owner = IsOwner;
         // 压暗：选区（或还没框选时的吸附框）挖空；选区在别的屏上时整屏压暗
         Rect? hole = owner && sel is { } s ? ToDip(s) : sel == null && snap is { } n ? ToDip(n) : null;
-        DimHole.Rect = hole ?? new Rect(0, 0, 0, 0);
+        // 美化开着且有背景：压暗挖到背景外沿（背景本身由美化预览层画）
+        DimHole.Rect = (owner && hole is { } bh ? BeautyHole(bh) : null) ?? hole ?? new Rect(0, 0, 0, 0);
 
         Place(SnapFrame, sel == null && snap is { } sn && hovering ? ToDip(sn) : null, 0);
         Place(SelectionFrame, owner ? hole : null, -1);
-        Handles.Visibility = owner && drag != DragKind.Selecting && !Session.Finishing ? Visibility.Visible : Visibility.Collapsed;
+        // 恢复的上次截图只改标注：不出手柄
+        Handles.Visibility = owner && drag != DragKind.Selecting && !Session.Finishing && !Session.Restored ? Visibility.Visible : Visibility.Collapsed;
         if (owner && hole is { } h) PlaceHandles(h);
 
-        // 尺寸标牌：选区左上角外侧，上面放不下放进选区里
-        if (owner && sel is { } size && hole is { } hr && !Session.Finishing)
-        {
-            SizeText.Text = $"{size.Width} × {size.Height}";
-            SizeTag.Visibility = Visibility.Visible;
-            Canvas.SetLeft(SizeTag, Math.Min(hr.Left, width - 100));
-            Canvas.SetTop(SizeTag, hr.Top >= 28 ? hr.Top - 26 : hr.Top + 4);
-        }
-        else SizeTag.Visibility = Visibility.Collapsed;
+        // 尺寸标牌：选区左上角外侧，上面放不下放进选区里；框好后可点开尺寸菜单
+        if (owner && sel is { } size && hole is { } hr && !Session.Finishing) PlaceSizeTag(size, hr);
+        else { SizeTag.Visibility = Visibility.Collapsed; HideSizeMenu(); }
 
+        SyncHintMode();
         Hint.Visibility = sel == null && hovering ? Visibility.Visible : Visibility.Collapsed;
+        if (lastHint != null) lastHint.Visibility = Session.App.LastCapture != null ? Visibility.Visible : Visibility.Collapsed;
+        RenderBeauty(owner && sel != null ? hole : null);
         RenderMarks();
         UpdateBar();
         ShowMagnifier();
+        ScheduleQr();
     }
 
     static void Place(FrameworkElement e, Rect? r, double grow)
@@ -321,11 +321,15 @@ public sealed partial class ScreenshotOverlay
         MagnifierPos.Text = $"{pointer.X}, {pointer.Y}";
         MagnifierHex.Text = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
         MagnifierSwatch.Background = new SolidColorBrush(c);
+        // 第三行：按设置的颜色格式写（HEX 时不重复）
+        bool formatted = Session.Format != Pane.Settings.ColorFormat.Hex;
+        MagnifierFormat.Text = formatted ? Session.FormatColor(c) : "";
+        MagnifierFormat.Visibility = formatted ? Visibility.Visible : Visibility.Collapsed;
         MagnifierHint.Visibility = Session.Selection == null ? Visibility.Visible : Visibility.Collapsed;
         Magnifier.Visibility = Visibility.Visible;
         // 鼠标右下 18，放不下翻到左边 / 上边
         double dx = (pointer.X - bounds.X) / scale, dy = (pointer.Y - bounds.Y) / scale;
-        double mw = Magnifier.Width, mh = bh / scale + (Session.Selection == null ? 62 : 44);
+        double mw = Magnifier.Width, mh = bh / scale + (Session.Selection == null ? 84 : 44) + (formatted ? 18 : 0);
         double left = dx + 18 + mw > width - 4 ? dx - 18 - mw : dx + 18;
         double top = dy + 18 + mh > height - 4 ? dy - 18 - mh : dy + 18;
         Canvas.SetLeft(Magnifier, Math.Max(4, left));
@@ -350,14 +354,28 @@ public sealed partial class ScreenshotOverlay
             group.Children.Add(HintText(what, false));
             target.Children.Add(group);
         }
+        // 录屏模式（PANE-29）换一套提示
+        if (BuildRecordHint(Mouse, (key, what) => Key(key, what, HintItems))) return;
         Mouse(Strings.Screenshot_Drag, Strings.Screenshot_HintSelect);
         Mouse(Strings.Screenshot_Click, Strings.Screenshot_HintWindow);
         Mouse(Strings.Screenshot_DoubleClick, Strings.Screenshot_HintCopy);
         Key("C", Strings.Screenshot_HintColor, HintItems);
+        // 上次截图还在（10 分钟内）时：Ctrl+Z 恢复
+        Key("Ctrl+Z", Strings.Screenshot_HintLast, HintItems);
+        lastHint = (FrameworkElement)HintItems.Children[^1];
         Key("Esc", Strings.Screenshot_HintExit, HintItems);
-        MagnifierHint.Children.Add(Cap("C", 10));
-        MagnifierHint.Children.Add(new TextBlock { Text = Strings.Screenshot_HintColor, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 11, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center, FontFamily = Text1Proto.FontFamily });
+        TextBlock Small(string text) => new() { Text = text, Foreground = new SolidColorBrush(Microsoft.UI.Colors.White), FontSize = 11, LineHeight = 16, VerticalAlignment = VerticalAlignment.Center, FontFamily = Text1Proto.FontFamily };
+        // 两行：C 复制颜色 / Tab 切换格式（放大镜只有 132 宽）
+        foreach (var (key, what) in new[] { ("C", Strings.Screenshot_HintColor), ("Tab", Strings.Screenshot_HintFormat) })
+        {
+            var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 5 };
+            line.Children.Add(Cap(key, 10));
+            line.Children.Add(Small(what));
+            MagnifierHint.Children.Add(line);
+        }
     }
+
+    FrameworkElement? lastHint;
 
     TextBlock HintText(string text, bool strong) => new()
     {
@@ -385,7 +403,8 @@ public sealed partial class ScreenshotOverlay
     ];
 
     readonly Dictionary<MarkTool, (Grid Button, PaneIcon Icon)> toolButtons = [];
-    Grid? undoButton, redoButton;
+    Grid? undoButton, redoButton, liveButton;
+    (Grid Button, PaneIcon Icon) beautyButton;
 
     void BuildBar()
     {
@@ -401,8 +420,22 @@ public sealed partial class ScreenshotOverlay
         BarItems.Children.Add(undoButton);
         BarItems.Children.Add(redoButton);
         BarItems.Children.Add(Separator());
+        // 美化（PANE-27）：打开美化条；美化开着（有任意一项）时图标是主题色
+        beautyButton = BarButton("beautify", Strings.Screenshot_Beautify, Session.ToggleBeautify);
+        BarItems.Children.Add(beautyButton.Button);
+        // 长截图、录屏（PANE-29）：服务支持才出
+        BuildCaptureButtons();
+        BarItems.Children.Add(Separator());
         BarItems.Children.Add(BarButton("pin", Strings.Screenshot_PinHint, Session.Pin).Button);
-        if (ModuleGate.On(ModuleIds.Ai)) BarItems.Children.Add(BarButton("ai", Strings.Image_Title, Session.Recognize).Button);
+        // 实时贴图（PANE-28）：选区是单击吸附的窗口、没有改动时才出
+        liveButton = BarButton("live", Strings.Screenshot_LivePin, Session.PinLive).Button;
+        BarItems.Children.Add(liveButton);
+        if (ModuleGate.On(ModuleIds.Ai))
+        {
+            BarItems.Children.Add(BarButton("ai", Strings.Image_Title, Session.Recognize).Button);
+            // 翻译（issue 104）：本机识别文字后打开翻译窗口
+            BarItems.Children.Add(BarButton("translate", Strings.Common_Translate, Session.Translate).Button);
+        }
         BarItems.Children.Add(BarButton("save", Strings.Screenshot_SaveHint, Session.Save).Button);
         BarItems.Children.Add(BarButton("close", Strings.Screenshot_ExitHint, Session.Close).Button);
 
@@ -421,6 +454,7 @@ public sealed partial class ScreenshotOverlay
         BarItems.Children.Add(primary);
         Swallow(Bar);
         Swallow(Props);
+        WireSizeTag();
     }
 
     /// <summary>工具条、参数条上的点击不传到截图层（不当成框选或画标注）。</summary>
@@ -461,16 +495,29 @@ public sealed partial class ScreenshotOverlay
     void UpdateBar()
     {
         bool show = IsOwner && drag is not DragKind.Selecting && !Session.Finishing;
-        if (!show) { Bar.Visibility = Props.Visibility = Visibility.Collapsed; return; }
+        if (!show)
+        {
+            Bar.Visibility = Props.Visibility = Beauty.Visibility = Visibility.Collapsed;
+            UpdateQr(false, 0, 0, 0, 0, false, 0);
+            return;
+        }
+        UpdateCaptureBar();
         foreach (var (tool, (button, icon)) in toolButtons) Toggle(button, icon, Session.Tool == tool, SelectedProto.Background, SelectedProto.BorderBrush, Text1Proto.Foreground);
+        Toggle(beautyButton.Button, beautyButton.Icon, Session.Beautifying, SelectedProto.Background, SelectedProto.BorderBrush, Text1Proto.Foreground);
+        if (!Session.Beautifying && Session.Look.Any) beautyButton.Icon.Foreground = (Brush)Application.Current.Resources["PaneAccentBrush"];
+        liveButton!.Visibility = Session.SnapWindow != 0 && !Session.HasMarks && !Session.Restored ? Visibility.Visible : Visibility.Collapsed;
         undoButton!.Opacity = Session.CanUndo ? 1 : 0.35;
         redoButton!.Opacity = Session.CanRedo ? 1 : 0.35;
         Bar.Visibility = Visibility.Visible;
         Bar.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
         double bw = Bar.DesiredSize.Width, bh = Bar.DesiredSize.Height;
         var s = ToDip(Session.Selection!.Value);
+        // 第二条：美化条和参数条在同一位置，二选一
         BuildProps();
-        double ph = Props.Visibility == Visibility.Visible ? 40 : 0;
+        if (Session.Beautifying) { Props.Visibility = Visibility.Collapsed; BuildBeauty(); Beauty.Visibility = Visibility.Visible; }
+        else Beauty.Visibility = Visibility.Collapsed;
+        var second = Session.Beautifying ? Beauty : Props;
+        double ph = second.Visibility == Visibility.Visible ? 40 : 0;
         // 选区右下外侧；放不下放上方；都放不下放进选区里
         double left = Math.Clamp(s.Right - bw, 8, Math.Max(8, width - bw - 8));
         double top = s.Bottom + 8;
@@ -483,13 +530,16 @@ public sealed partial class ScreenshotOverlay
         }
         Canvas.SetLeft(Bar, left);
         Canvas.SetTop(Bar, Math.Max(8, top));
-        if (Props.Visibility == Visibility.Visible)
+        double secondHeight = 0;
+        if (second.Visibility == Visibility.Visible)
         {
-            Props.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
-            double pw = Props.DesiredSize.Width, ph2 = Props.DesiredSize.Height;
-            Canvas.SetLeft(Props, Math.Clamp(left, 8, Math.Max(8, width - pw - 8)));
-            Canvas.SetTop(Props, above || inside ? Math.Max(8, top) - ph2 - 6 : Math.Max(8, top) + bh + 6);
+            second.Measure(new Size(double.PositiveInfinity, double.PositiveInfinity));
+            double pw = second.DesiredSize.Width, ph2 = second.DesiredSize.Height;
+            secondHeight = ph2 + 6;
+            Canvas.SetLeft(second, Math.Clamp(left, 8, Math.Max(8, width - pw - 8)));
+            Canvas.SetTop(second, above || inside ? Math.Max(8, top) - ph2 - 6 : Math.Max(8, top) + bh + 6);
         }
+        UpdateQr(true, left, Math.Max(8, top), bw, bh, above || inside, secondHeight);
     }
 
     // ---------------- 参数条：6 色 + 3 档粗细（文字是字号；马赛克是框选 / 涂抹 + 格子大小） ----------------

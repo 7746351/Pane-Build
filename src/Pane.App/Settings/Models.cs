@@ -34,10 +34,80 @@ public enum WordsJoin { Smart, Space, Line }
 public sealed record MemoSettings(Hotkey? Hotkey=null);
 // 截图（设计加，2026-11-27，任务 165）：Hotkey = 截图热键（null = 默认 Ctrl+F1；只支持组合键）；
 // SaveFolder = 「保存」存到哪（null = 「图片\Pane 截图」）
-public sealed record ScreenshotSettings(Hotkey? Hotkey=null, string? SaveFolder=null)
+// 设计加（2026-12-01，PANE-24，issue 103，任务 173）：PinHotkey = 「贴图」热键——把剪贴板里现在的内容贴到屏幕上（null = 不设，默认；同分词、备忘录）；
+// 截图选区时按它 = 把选区贴图（同工具条「贴图」F3）
+// 截图二期（设计加，2026-12-02，PANE-26 / 27，任务 174）：DelayHotkey = 延时截图热键（null = 不设）；DelaySeconds = 倒计时 3 / 5 / 10 秒；
+// DetectQr = 框好后自动识别二维码；ColorFormat / ColorTemplate = 放大镜和复制颜色的格式（Custom 时用模板，最长 64 字）；
+// Beautify = 美化（null = 全关）；Presets = 自己存的区域尺寸（物理像素，最多 8 个，null = 没有）。
+// 贴图进阶（设计加，2026-12-02，PANE-28，任务 175）：PinsToggleHotkey = 隐藏 / 显示全部贴图，PinRestoreHotkey = 恢复关闭的贴图，
+// PinPassThroughHotkey = 取消贴图穿透；都是 null = 不设（点「设置」先填 Ctrl+Shift+F2 / Ctrl+F3 / Ctrl+Shift+F3）。
+// 长截图与录屏（设计加，2026-12-02，PANE-29，任务 176 / 177 / 181）：RecordHotkey = 录屏热键（null = 不设，点「设置」先填 Ctrl+Alt+F1）；
+// Record = 录屏设置（null = 全用默认）；LongShotTrim = 长截图结束时自动裁掉两侧空白和滚动条（默认开）。
+// 这些都只存本机，不跟云同步（同一期）。
+public sealed record ScreenshotSettings(Hotkey? Hotkey=null, string? SaveFolder=null, Hotkey? PinHotkey=null,
+    Hotkey? DelayHotkey=null, int DelaySeconds=3, bool DetectQr=true, ColorFormat ColorFormat=ColorFormat.Hex, string? ColorTemplate=null,
+    ScreenshotBeautify? Beautify=null, ScreenshotPreset[]? Presets=null,
+    Hotkey? PinsToggleHotkey=null, Hotkey? PinRestoreHotkey=null, Hotkey? PinPassThroughHotkey=null,
+    Hotkey? RecordHotkey=null, RecordSettings? Record=null, bool LongShotTrim=true)
 {
+    [System.Text.Json.Serialization.JsonIgnore] public RecordSettings Recording=>Record??new();
     public static readonly Hotkey DefaultHotkey=new(KeyModifiers.Ctrl,0x70);   // VK_F1
     [System.Text.Json.Serialization.JsonIgnore] public Hotkey EffectiveHotkey=>Hotkey??DefaultHotkey;
+    public static readonly int[] DelayChoices=[3,5,10];
+    public const int MaxPresets=8, MaxTemplateLength=64;
+    /// <summary>倒计时秒数：不是 3 / 5 / 10 时按 3。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int EffectiveDelay=>Array.IndexOf(DelayChoices,DelaySeconds)>=0?DelaySeconds:3;
+    [System.Text.Json.Serialization.JsonIgnore] public ScreenshotBeautify Look=>Beautify??new();
+    [System.Text.Json.Serialization.JsonIgnore] public ScreenshotPreset[] SizePresets=>Presets??[];
+}
+
+/// <summary>
+/// 颜色格式（PANE-27）：Hex = #RRGGBB；Rgb = rgb(r, g, b)；Hsl = hsl(h, s%, l%)（整数）；Oklab = oklab(L a b)（三位小数，L 0～1）；
+/// Custom = 自定义模板，占位符 {r} {g} {b}（0～255）、{R} {G} {B}（两位大写十六进制）、{h} {s} {l}（HSL 整数）、{L} {a} {bb}（Oklab 三位小数）、{{ }} 转义。
+/// </summary>
+public enum ColorFormat { Hex, Rgb, Hsl, Oklab, Custom }
+
+/// <summary>录屏输出格式（PANE-29）：Mp4 = H.264（系统 Media Foundation）；Gif = 动图（系统 WIC）。不做 WebP（2026-12-02 用户定）。</summary>
+public enum RecordFormat { Mp4, Gif }
+
+/// <summary>GIF 画质（PANE-29）：Clear = 长边 1280、15 帧每秒；Standard = 长边 960、10 帧每秒；Small = 长边 640、8 帧每秒。区域更小时不放大。</summary>
+public enum GifQuality { Clear, Standard, Small }
+
+/// <summary>
+/// 录屏设置（PANE-29，任务 177 / 181）。Format：录屏条上切换，记住上次的选择；Fps：MP4 帧率 15 / 30；Gif：GIF 画质；
+/// Countdown：开始前倒计时 0 / 3 / 5 秒；Cursor：录进鼠标指针；ShowInput：键鼠回显（点击圈和组合键，不显示普通输入的文字）；
+/// SystemAudio / Microphone：录声音（只对 MP4，任务 181 验收后才显示开关）；Folder：保存文件夹，null = 「视频\Pane 录屏」。
+/// </summary>
+public sealed record RecordSettings(RecordFormat Format=RecordFormat.Mp4, int Fps=30, GifQuality Gif=GifQuality.Standard, int Countdown=3,
+    bool Cursor=true, bool ShowInput=false, bool SystemAudio=false, bool Microphone=false, string? Folder=null)
+{
+    public static readonly int[] FpsChoices=[15,30], CountdownChoices=[0,3,5];
+    /// <summary>MP4 帧率：不是 15 / 30 时按 30。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int EffectiveFps=>Array.IndexOf(FpsChoices,Fps)>=0?Fps:30;
+    /// <summary>倒计时秒数：不是 0 / 3 / 5 时按 3。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public int EffectiveCountdown=>Array.IndexOf(CountdownChoices,Countdown)>=0?Countdown:3;
+    /// <summary>GIF 的长边上限和帧率。</summary>
+    public static (int Edge, int Fps) GifSpec(GifQuality quality)=>quality switch { GifQuality.Clear=>(1280,15), GifQuality.Small=>(640,8), _=>(960,10) };
+}
+
+/// <summary>一个区域尺寸预设（物理像素）。</summary>
+public sealed record ScreenshotPreset(int Width, int Height);
+
+/// <summary>
+/// 截图美化（PANE-27）：复制、保存、贴图时套在截图外面。工具条「美化」里切换，记住上次的选择。尺寸都是 DIP（出图时乘截图所在屏的缩放）。
+/// Rounded：圆角半径 <see cref="Radius"/>；Shadow：向下 <see cref="ShadowOffset"/>、模糊 <see cref="ShadowBlur"/>、黑色 <see cref="ShadowOpacity"/>；
+/// Background：0 = 无，1～5 = <see cref="Backgrounds"/> 的 135° 线性渐变，四周各留 <see cref="Padding"/>；
+/// Watermark：开着且 WatermarkText 不为空时，右下角（图片里，离边 12）写一行，或 Tiled = 铺满（-30°，间距见设计文档）。
+/// </summary>
+public sealed record ScreenshotBeautify(bool Rounded=false, bool Shadow=false, int Background=0, bool Watermark=false, string? WatermarkText=null, bool WatermarkTiled=false)
+{
+    public const double Radius=10, ShadowOffset=10, ShadowBlur=28, ShadowOpacity=0.32, Padding=48;
+    /// <summary>背景渐变（左上 → 右下）：雾蓝、青碧、暮橙、石墨、云白。0xRRGGBB。</summary>
+    public static readonly (uint From, uint To)[] Backgrounds=[(0x8EA6E8,0xC9B8F0),(0x7FD4C8,0xA8C8F0),(0xF7B58A,0xF28FA6),(0x3A3F4B,0x1F2329),(0xF4F5F8,0xDCE1EA)];
+    public const int MaxWatermarkLength=40;
+    [System.Text.Json.Serialization.JsonIgnore] public bool HasWatermark=>Watermark&&!string.IsNullOrWhiteSpace(WatermarkText);
+    /// <summary>出图时有没有要做的（水印开着但没填文字不算）。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public bool Any=>Rounded||Shadow||Background is >=1 and <=5||HasWatermark;
 }
 public sealed record WordsSettings(Hotkey? Hotkey=null, bool CloseAfterCopy=true, bool DragPunctuation=false, WordsJoin Join=WordsJoin.Smart);
 // 软件内更新（设计加，2026-10-30，023）：AutoUpdate 开着就自动检查并在后台下载，下载好后提示重启更新
@@ -97,7 +167,17 @@ public sealed record AppHotkey(string AppId, string Name, Hotkey Hotkey);
 public sealed record AppAliasEntry(string AppId, string Name, string[] Aliases);
 // 不在搜索中显示的条目（设计加，2026-11-13，issue 49，任务 098）：Name 是隐藏时的标题，索引里找不到时设置页用它显示
 public sealed record HiddenItemEntry(string Id, string Name);
-public sealed record SearchEngine(string Name, string Keyword, string UrlTemplate);
+public sealed record SearchEngine(string Name, string Keyword, string UrlTemplate)
+{
+    /// <summary>显示用的名字：内置站点没改过名时按界面语言显示（存的是简体），改过的照原样。</summary>
+    [System.Text.Json.Serialization.JsonIgnore] public string Label => (Keyword, Name) switch
+    {
+        ("bing", "必应") => Pane.Localization.Strings.Engine_Bing, // 不翻译：内置默认值
+        ("bd", "百度") => Pane.Localization.Strings.Engine_Baidu, // 不翻译：内置默认值
+        ("b", "哔哩哔哩") => Pane.Localization.Strings.Engine_Bilibili, // 不翻译：内置默认值
+        _ => Name,
+    };
+}
 // 空启动器显示什么（设计加，2026-10-31，用户反馈要极简）：最近和固定 / 只显示固定 / 什么都不显示（只剩搜索栏）
 // RecentOnly 是 issue 47 加的，排在最后，已存的设置值不变
 public enum LauncherHome { RecentAndPinned, PinnedOnly, Nothing, RecentOnly }
@@ -120,6 +200,18 @@ public sealed record LauncherSettings(Hotkey Hotkey, LauncherPosition? Position=
     // 设计加（2026-11-25，issue 69 / 86，任务 121）：记住「输入什么、选了哪个」，同样的输入下次把选过的放进「最佳结果」（见 ISearchMemory），默认开；
     // 关掉后不记、也不用已有记录（「清空」才删）
     public bool LearnSelections { get; init; } = true;
+    // 设计加（2026-11-28）：代替开始菜单，单按 Win 或点任务栏的开始按钮时按启动器热键处理（开着时收起），不再弹系统开始菜单；
+    // Win 组合键照常。默认关；开着时挂键盘和鼠标钩子（见 Pane.Native/StartKey.h、StartButton.cpp）
+    public bool StartKey { get; init; }
+    // 只用开始键：StartKey 开着时不再注册启动器热键（如 Alt+Space），只能用 Win / 开始按钮打开。StartKey 关着时不起作用
+    public bool StartOnly { get; init; }
+    // 设计加（2026-12-02，PANE-30，issue 96，任务 178）：未输入时在应用图块下方列出「最近文件」（Windows 的最近使用记录，个数 = FileRows）。
+    // 默认关（用户定：屏幕共享时首页会露出文件名）；文件窗口未输入时的最近文件、「最近文件」命令不受它影响
+    public bool HomeRecentFiles { get; init; }
+    // 设计加（2026-12-02，PANE-32，issue 106，任务 180）：打开应用（Enter、点击、图块、Ctrl+数字、首选项、超级面板常用应用）时，
+    // 应用在任务栏中已有窗口（含最小化）就还原并切换到该窗口，不再启动新的；Ctrl+K「打开新窗口」照常新开。默认开（用户定）；
+    // 旧设置文件没有这一项时也是 true（153「缺字段不丢默认值」）。以管理员身份运行（Ctrl+Shift+Enter、菜单）总是新开
+    public bool SwitchToOpenWindow { get; init; } = true;
     FavoriteEntry[] favorites=[];
     public FavoriteEntry[] Favorites { get=>favorites; init=>favorites=value??[]; }
     AppHotkey[] appHotkeys=[];
@@ -176,6 +268,19 @@ public sealed record LauncherSettings(Hotkey Hotkey, LauncherPosition? Position=
     public PortableEntry[] Portable { get=>portable; init=>portable=value??[]; }
     // 在 Pane 的文件结果里打开不在应用列表里的 .exe 时记住它；关掉后不再记新的，已记住的保留
     public bool RememberOpenedPrograms { get; init; } = true;
+    // 搜索结果的板块（设计加，2026-12-01，PANE-23，issue 101，任务 173，docs/design.md「启动器结果板块」）：键见 LauncherSectionKeys，没写的 = 显示。
+    // 只写和默认不同的；空字典 = 全部显示（旧设置文件没有这项时也是这样）。「系统设置」的隐藏仍记在 SearchSystemSettings，这里不写 settings = Hidden
+    Dictionary<string,LauncherSectionMode> sections=[];
+    public Dictionary<string,LauncherSectionMode> Sections { get=>sections; init=>sections=value??[]; }
+    public LauncherSectionMode SectionMode(string key)=>key==LauncherSectionKeys.Settings&&!SearchSystemSettings?LauncherSectionMode.Hidden:sections.GetValueOrDefault(key,LauncherSectionMode.Shown);
+}
+// 启动器结果板块的显示方式（PANE-23）：显示 / 折叠（只出组名和「展开 N 个」那一行，点组名或按 Enter 展开，只在这次打开期间有效）/ 隐藏（不出现，服务也不去查）
+public enum LauncherSectionMode { Shown, Collapsed, Hidden }
+// 可以自定义的板块（PANE-23）：值同 Pane.Contracts.LauncherGroups（动作行是界面自己的组）。直达、定时、终端、关键字搜网页是输入本身决定的，不在这里
+public static class LauncherSectionKeys
+{
+    public const string Calculation="calculation", Applications="applications", Settings="settings", Actions="actions", Files="files", Notes="notes";
+    public static readonly string[] All=[Calculation,Applications,Settings,Actions,Files,Notes];
 }
 public enum PortableKind { Folder, Program, Learned }
 /// <param name="AddedAt">加入时间；记住的程序满 100 个时，按启动器使用记录去掉最久没用的，没用过的按这个时间。</param>
@@ -190,10 +295,43 @@ public sealed record ClipboardSettings(Hotkey Hotkey,
     // 设计加（2026-10-31，033）：整个剪贴板功能的开关。关掉 = 不监听、不记录、不注册呼出热键、面板打不开、Win+V 替换先恢复；已有记录保留
     bool Enabled=true,long ImageLimitMegabytes=0,bool KeepHotkeyWithWinV=true,
     // 设计加（2026-11-23）：按键提示（默认收起为按钮）；面板高度（DIP，0 = 默认 640；拖动上下边缘时写入，换屏放不下时界面自己压低）；本机专属，083 导出时跳过
-    ClipKeyHints KeyHints=ClipKeyHints.Button,double PanelHeight=0)
+    ClipKeyHints KeyHints=ClipKeyHints.Button,double PanelHeight=0,
+    // 设计加（2026-12-01，PANE-24「剪贴板二期」，任务 173）：宽度三档（320 / 372 / 456，标准 = 原来的 372）；
+    // 高度：Fixed = 一直是 PanelHeight（原来的做法），Fit = 随内容，条目少时变矮，最高到 PanelHeight（拖边缘改的就是这个上限）
+    ClipWidth Width=ClipWidth.Standard,ClipHeightMode HeightMode=ClipHeightMode.Fit)
 {
     string[] excludedPrograms=[];
     public string[] ExcludedPrograms {get=>excludedPrograms;init=>excludedPrograms=value??[];}
+    // 面板快捷键（设计加，2026-12-01，PANE-24，任务 173）：键是 ClipKeyActions 的 Id，值是改过的组合键；没写的用 ClipKeyActions.Default。
+    // 值为 null = 这一项不用快捷键（只能从操作列表、按钮执行）
+    Dictionary<string,Hotkey?> keys=[];
+    public Dictionary<string,Hotkey?> Keys {get=>keys;init=>keys=value??[];}
+    public Hotkey? KeyFor(string action)=>keys.TryGetValue(action,out var k)?k:ClipKeyActions.Default(action);
+}
+public enum ClipWidth { Compact, Standard, Wide }
+public enum ClipHeightMode { Fit, Fixed }
+// 剪贴板面板里能改快捷键的操作（PANE-24）。↑ ↓、Enter、Esc、Alt+1～9、打字搜索固定不改。默认值就是原来写死的键
+public static class ClipKeyActions
+{
+    public const string PlainPaste="plain", Pin="pin", PinPanel="pin-panel", More="more", Edit="edit", Tags="tags", Words="words", Send="send",
+        Delete="delete", NextFilter="next-filter", PrevFilter="prev-filter", PinToScreen="pin-to-screen";
+    public static readonly string[] All=[PlainPaste,More,Pin,PinPanel,Tags,Edit,Words,Send,Delete,NextFilter,PrevFilter,PinToScreen];
+    const ushort Enter=0x0D, Tab=0x09, DeleteKey=0x2E;
+    public static Hotkey? Default(string action)=>action switch
+    {
+        PlainPaste=>new(KeyModifiers.Shift,Enter),
+        Pin=>new(KeyModifiers.Ctrl,(ushort)'P'),
+        PinPanel=>new(KeyModifiers.Ctrl|KeyModifiers.Shift,(ushort)'P'),
+        More=>new(KeyModifiers.Ctrl,(ushort)'K'),
+        Edit=>new(KeyModifiers.Ctrl,(ushort)'E'),
+        Tags=>new(KeyModifiers.Ctrl,(ushort)'T'),
+        Words=>new(KeyModifiers.Ctrl,(ushort)'B'),
+        Send=>new(KeyModifiers.None,Tab),
+        Delete=>new(KeyModifiers.Shift,DeleteKey),
+        NextFilter=>new(KeyModifiers.Ctrl,Tab),
+        PrevFilter=>new(KeyModifiers.Ctrl|KeyModifiers.Shift,Tab),
+        _=>null,   // PinToScreen：贴到屏幕，默认不设
+    };
 }
 public sealed record GlassCommand(ThemeMode Theme, GlassThemeParameters Parameters);
 

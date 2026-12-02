@@ -107,4 +107,5 @@ public sealed class SelectionActionsSample : ISelectionActions
     public Task SearchWebAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task CopyAsync(string text, CancellationToken cancellationToken) => Task.CompletedTask;
     public Task ReplaceSelectionAsync(string text, nint window, CancellationToken cancellationToken) => Task.CompletedTask;
+    public Task CopyFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) => Task.CompletedTask;   // PANE-31
 }

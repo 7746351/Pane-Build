@@ -24,18 +24,22 @@
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
                     <Grid Width="32" Height="32">
-                        <Border CornerRadius="8" Background="{x:Bind Gradient}" Visibility="{x:Bind ColoredVisibility, Mode=OneWay}"/>
-                        <Border CornerRadius="8" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1" Visibility="{x:Bind PlainVisibility, Mode=OneWay}"/>
-                        <c:PaneIcon Width="17" Height="17" Glyph="{x:Bind Glyph}" StrokeWidth="2" Foreground="White" Visibility="{x:Bind ColoredVisibility, Mode=OneWay}"/>
-                        <c:PaneIcon Width="17" Height="17" Glyph="{x:Bind Glyph}" Foreground="{ThemeResource PaneText2Brush}" Visibility="{x:Bind PlainVisibility, Mode=OneWay}"/>
-                        <Image Width="32" Height="32" Source="{x:Bind Picture, Mode=OneWay}" Visibility="{x:Bind PictureVisibility, Mode=OneWay}"/>
+                        <!-- 图标几层包在 RowIcon 里：出序号徽章时 FrostBackdrop 拍它的快照，换成快照 + 徽章那块的模糊（徽章不能包进来） -->
+                        <Grid x:Name="RowIcon">
+                            <Border CornerRadius="8" Background="{x:Bind Gradient}" Visibility="{x:Bind ColoredVisibility, Mode=OneWay}"/>
+                            <Border CornerRadius="8" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1" Visibility="{x:Bind PlainVisibility, Mode=OneWay}"/>
+                            <c:PaneIcon Width="17" Height="17" Glyph="{x:Bind Glyph}" StrokeWidth="2" Foreground="White" Visibility="{x:Bind ColoredVisibility, Mode=OneWay}"/>
+                            <c:PaneIcon Width="17" Height="17" Glyph="{x:Bind Glyph}" Foreground="{ThemeResource PaneText2Brush}" Visibility="{x:Bind PlainVisibility, Mode=OneWay}"/>
+                            <Image Width="32" Height="32" Source="{x:Bind Picture, Mode=OneWay}" Visibility="{x:Bind PictureVisibility, Mode=OneWay}"/>
+                        </Grid>
                         <!-- 按住 Ctrl：前 9 个结果的序号（issue 75），样式同格子的 Alt 序号，压在图标左上角 -->
-                        <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-6,-5,0,0" MinWidth="16" Height="16" Padding="4,0,4,0"
-                                CornerRadius="5" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1"
-                                Visibility="{x:Bind NumberVisibility, Mode=OneWay}">
-                            <TextBlock Text="{x:Bind Badge, Mode=OneWay}" FontFamily="{StaticResource PaneFontUi}" FontSize="10" LineHeight="14" TextAlignment="Center"
-                                       Foreground="{ThemeResource PaneText2Brush}"/>
-                        </Border>
+                        <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="-3,-3,0,0" MinWidth="17" Height="17" Visibility="{x:Bind NumberVisibility, Mode=OneWay}">
+                            <c:FrostBackdrop CornerRadius="5" Source="{Binding ElementName=RowIcon}"/>
+                            <Border Padding="4,0,4,0" CornerRadius="5" Background="{ThemeResource PaneBadgeFrostBrush}" BorderBrush="{ThemeResource PaneBadgeEdgeBrush}" BorderThickness="1">
+                                <TextBlock Text="{x:Bind Badge, Mode=OneWay}" FontFamily="{StaticResource PaneFontUi}" FontSize="10" FontWeight="SemiBold" TextAlignment="Center"
+                                           VerticalAlignment="Center" TextLineBounds="Tight" Foreground="{ThemeResource PaneText1Brush}"/>
+                            </Border>
+                        </Grid>
                     </Grid>
                     <StackPanel Grid.Column="1" VerticalAlignment="Center" Spacing="1">
                         <TextBlock c:MatchText.Source="{x:Bind Match}"
@@ -62,7 +66,7 @@
                 </Grid>
             </DataTemplate>
 
-            <!-- 「在文件窗口里查看全部 N 个」：矮一点的行，次要文字 -->
+            <!-- 「在文件窗口里查看全部 N 个」：矮一点的行，次要文字；折叠板块的「展开 N 项」（PANE-23）也用它，图标向下箭头、键帽 Enter -->
             <DataTemplate x:Key="MoreTemplate" x:DataType="launcher:LauncherRow">
                 <Grid Height="38" Padding="12,0,12,0" ColumnSpacing="12" Background="Transparent">
                     <Grid.ColumnDefinitions>
@@ -70,12 +74,12 @@
                         <ColumnDefinition Width="*"/>
                         <ColumnDefinition Width="Auto"/>
                     </Grid.ColumnDefinitions>
-                    <c:PaneIcon Width="16" Height="16" Glyph="external" Foreground="{ThemeResource PaneText3Brush}"/>
+                    <c:PaneIcon Width="16" Height="16" Glyph="{x:Bind Glyph}" Foreground="{ThemeResource PaneText3Brush}"/>
                     <TextBlock Grid.Column="1" Text="{x:Bind Title}" VerticalAlignment="Center"
                                FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextSm}"
                                Foreground="{ThemeResource PaneText2Brush}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
                     <Border Grid.Column="2" Style="{StaticResource PaneKbdBorder}" VerticalAlignment="Center">
-                        <TextBlock Style="{StaticResource PaneKbdText}" Text="Tab"/>
+                        <TextBlock Style="{StaticResource PaneKbdText}" Text="{x:Bind MoreKey}"/>
                     </Border>
                 </Grid>
             </DataTemplate>
@@ -94,7 +98,7 @@
             <DataTemplate x:Key="TileTemplate" x:DataType="launcher:LauncherRow">
                 <Grid Width="82" Height="92" Padding="4,10,4,0" Background="Transparent">
                     <StackPanel Spacing="6">
-                        <Grid Width="40" Height="40">
+                        <Grid x:Name="TileIcon" Width="40" Height="40">
                             <Border CornerRadius="10" Background="{x:Bind Gradient}" BorderBrush="#2EFFFFFF" BorderThickness="1" Visibility="{x:Bind ColoredVisibility}"/>
                             <Border CornerRadius="10" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1" Visibility="{x:Bind PlainVisibility}"/>
                             <c:PaneIcon Width="22" Height="22" Glyph="{x:Bind Glyph}" StrokeWidth="1.9" Foreground="White" Visibility="{x:Bind ColoredVisibility}"/>
@@ -111,28 +115,48 @@
                                    Foreground="{ThemeResource PaneText1Brush}" TextWrapping="WrapWholeWords" MaxLines="2" TextTrimming="CharacterEllipsis"/>
                     </StackPanel>
                     <!-- 行高锁死 15.6（issue 68）：系统字体换成行高更大的字体时，默认 MaxHeight 会把行撑高，第二行被格子 92 的高度裁掉；
-                         序号徽章贴在格子内左上角，不再伸出格子（伸出去的部分会被外层滚动区和分区裁掉） -->
-                    <Border HorizontalAlignment="Left" VerticalAlignment="Top" Margin="4,2,0,0" MinWidth="16" Height="16" Padding="4,0,4,0"
-                            CornerRadius="5" Background="{ThemeResource PaneFillControlBrush}" BorderBrush="{ThemeResource PaneStrokeBrush}" BorderThickness="1"
-                            Visibility="{x:Bind NumberVisibility, Mode=OneWay}">
-                        <TextBlock Text="{x:Bind Badge, Mode=OneWay}" FontFamily="{StaticResource PaneFontUi}" FontSize="10" LineHeight="14" TextAlignment="Center"
-                                   Foreground="{ThemeResource PaneText2Brush}"/>
-                    </Border>
+                         序号徽章不伸出格子（伸出去的部分会被外层滚动区和分区裁掉）。
+                         issue 100（2026-12-01 用户定）：原来是控件底色的半透明方块，贴在图标旁边，深色下像一块不融合的灰块。
+                         改成磨砂圆角方块（17、圆角 5），照原型 backdrop-filter：FrostBackdrop 把压着的图标换成快照，徽章那块画成模糊（图标以外透明，
+                         面板玻璃本身实时模糊壁纸，照常透上来，徽章颜色跟着壁纸走），上面薄白（PaneBadgeFrostBrush）+ 上亮下淡的高光边，字 text-1 半粗；
+                         压在图标左上角（格子内容区从 4,10 起，图标从 21,10 起，徽章从 18,7 起），盖住的那块透出图标的颜色 -->
+                    <Grid HorizontalAlignment="Left" VerticalAlignment="Top" Margin="14,-3,0,0" MinWidth="17" Height="17" Visibility="{x:Bind NumberVisibility, Mode=OneWay}">
+                        <c:FrostBackdrop CornerRadius="5" Source="{Binding ElementName=TileIcon}"/>
+                        <Border Padding="4,0,4,0" CornerRadius="5" Background="{ThemeResource PaneBadgeFrostBrush}" BorderBrush="{ThemeResource PaneBadgeEdgeBrush}" BorderThickness="1">
+                            <TextBlock Text="{x:Bind Badge, Mode=OneWay}" FontFamily="{StaticResource PaneFontUi}" FontSize="10" FontWeight="SemiBold" TextAlignment="Center"
+                                       VerticalAlignment="Center" TextLineBounds="Tight" Foreground="{ThemeResource PaneText1Brush}"/>
+                        </Border>
+                    </Grid>
                 </Grid>
             </DataTemplate>
 
             <launcher:LauncherRowSelector x:Key="RowSelector" Row="{StaticResource RowTemplate}" More="{StaticResource MoreTemplate}"/>
 
+            <!-- 组名（PANE-23）：可折叠的板块组名右边一个 12 的小箭头（text-3），折叠的常显向右，展开的悬停组名才出、向下；点组名切换（只在这次打开期间） -->
             <DataTemplate x:Key="ListSectionTemplate" x:DataType="launcher:LauncherSection">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PaneGroupLabel}" Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                    <Grid Background="Transparent" ToolTipService.ToolTip="{x:Bind FoldTip}"
+                          Tapped="{x:Bind OnHeaderTapped}" PointerEntered="{x:Bind OnHeaderEntered}" PointerExited="{x:Bind OnHeaderExited}">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <TextBlock Style="{StaticResource PaneGroupLabel}" Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Padding="12,8,0,4"/>
+                            <c:PaneIcon Width="12" Height="12" Glyph="{x:Bind FoldGlyph}" Foreground="{ThemeResource PaneText3Brush}" VerticalAlignment="Center" Margin="0,4,0,0"
+                                        Visibility="{x:Bind FoldVisibility}" Opacity="{x:Bind FoldOpacity, Mode=OneWay}"/>
+                        </StackPanel>
+                    </Grid>
                     <ItemsControl ItemsSource="{x:Bind Rows}" ItemTemplateSelector="{StaticResource RowSelector}" IsTabStop="False"/>
                 </StackPanel>
             </DataTemplate>
 
             <DataTemplate x:Key="TileSectionTemplate" x:DataType="launcher:LauncherSection">
                 <StackPanel>
-                    <TextBlock Style="{StaticResource PaneGroupLabel}" Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap"/>
+                    <Grid Background="Transparent" ToolTipService.ToolTip="{x:Bind FoldTip}"
+                          Tapped="{x:Bind OnHeaderTapped}" PointerEntered="{x:Bind OnHeaderEntered}" PointerExited="{x:Bind OnHeaderExited}">
+                        <StackPanel Orientation="Horizontal" Spacing="2">
+                            <TextBlock Style="{StaticResource PaneGroupLabel}" Text="{x:Bind Label}" TextTrimming="CharacterEllipsis" TextWrapping="NoWrap" Padding="12,8,0,4"/>
+                            <c:PaneIcon Width="12" Height="12" Glyph="{x:Bind FoldGlyph}" Foreground="{ThemeResource PaneText3Brush}" VerticalAlignment="Center" Margin="0,4,0,0"
+                                        Visibility="{x:Bind FoldVisibility}" Opacity="{x:Bind FoldOpacity, Mode=OneWay}"/>
+                        </StackPanel>
+                    </Grid>
                     <ItemsControl ItemsSource="{x:Bind Rows}" ItemTemplate="{StaticResource TileTemplate}" IsTabStop="False">
                         <ItemsControl.ItemsPanel>
                             <ItemsPanelTemplate>

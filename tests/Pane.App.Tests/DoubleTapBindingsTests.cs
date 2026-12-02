@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Pane.Hosting;
 using Pane.Settings;
 static class DoubleTapBindingsTests
@@ -24,6 +25,30 @@ static class DoubleTapBindingsTests
         }
         Check(ShellHotkeyBindings.Command(1)=="hotkey-launcher"&&ShellHotkeyBindings.Command(2)=="hotkey-clipboard"&&ShellHotkeyBindings.Command(3)=="hotkey-clipboard","commands preserved");
         Check(ShellHotkeyBindings.Command(4)=="hotkey-words","words command");
+        // 代替开始菜单（2026-11-28）：开着才挂，录热键时、启动器停用时都不挂；两项（单按 Win、开始按钮）总是一起
+        foreach(bool on in new[]{false,true})foreach(bool suspended in new[]{false,true})foreach(bool launcherOn in new[]{false,true})
+            Check(ShellHotkeyBindings.StartKeyFlags(on,suspended,launcherOn)==(on&&!suspended&&launcherOn?3:0),"start key flags");
+        var jsonType=SettingsJson.Default.LauncherSettings;
+        var legacy=JsonSerializer.Deserialize("""{"Hotkey":{"Modifiers":"Alt","VirtualKey":32}}""",jsonType)!;
+        Check(!legacy.StartKey&&!legacy.StartOnly,"old settings default both options to off");
+        foreach(bool start in new[]{false,true})foreach(bool only in new[]{false,true})
+        {
+            var configured=legacy with { StartKey=start, StartOnly=only };
+            var loaded=JsonSerializer.Deserialize(JsonSerializer.Serialize(configured,jsonType),jsonType)!;
+            Check(loaded.StartKey==start&&loaded.StartOnly==only,"start settings round trip");
+            foreach(bool launcherOn in new[]{false,true})
+                Check(ShellHotkeyBindings.LauncherHotkeyOn(launcherOn,start,only)==(launcherOn&&!(start&&only)),"start only gates launcher hotkey");
+        }
+        {
+            List<int> registered=[],removed=[],requested=[];
+            ShellHotkeyBindings.Rebind(registered,removed.Add,(id,_,_)=>requested.Add(id),chord,chord,false,false,ShellHotkeyBindings.LauncherHotkeyOn(true,true,true));
+            Check(!requested.Contains(1),"start only leaves launcher chord unregistered");
+            Check(ShellHotkeyBindings.DoubleTapKeys(left,chord,false,false,ShellHotkeyBindings.LauncherHotkeyOn(true,true,true)).Launcher==0,"start only leaves launcher double tap unhooked");
+            bool fallback=ShellHotkeyBindings.LauncherHotkeyOn(true,true,true,startKeyActive:false);
+            Check(fallback,"failed start hook restores launcher hotkey");
+            ShellHotkeyBindings.Rebind(registered,removed.Add,(id,_,_)=>requested.Add(id),chord,chord,false,false,false,launcherFallback:_=>fallback);
+            Check(requested.SequenceEqual([1]),"failed start hook registers launcher chord as id 1");
+        }
         foreach(bool enabled in new[]{false,true})foreach(bool suspended in new[]{false,true})foreach(var key in new Hotkey?[]{null,chord,left})
         {
             List<int> registered=[4],removed=[],requested=[];

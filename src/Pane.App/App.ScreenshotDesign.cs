@@ -1,6 +1,9 @@
 // 截图界面的设计预览（设计负责人，2026-11-27，只在演示模式）：PANE_DESIGN_OPEN=screenshot 用假屏幕打开截图层，
 // PANE_DESIGN_SCREENSHOT 选状态：idle（未框选、吸附 + 放大镜）/ select（框好）/ marks（标注 + 箭头工具）/ picked（选中一个标注）/
 // text（正在输入文字）/ mosaic（涂抹马赛克）/ edge（选区贴着屏幕底边，工具条翻到上面）/ pin（贴图）/ pin-menu（贴图右键菜单）。
+// 二期（2026-12-02）：beauty（美化条 + 预览）/ qr（二维码小片）/ size-menu（尺寸菜单）/ format（放大镜按 Oklab 显示）/ pins（文字卡片、色卡贴图）。
+// 长截图与录屏（2026-12-02，PANE-29；设计预览时假装服务都支持，见 DesignData/CaptureSample.cs）：record（录屏模式）/ record-gif（录 GIF，标牌写输出尺寸）/
+// longshot（长截图面板，PANE_DESIGN_LONGSHOT 选状态）/ recording（录制条，PANE_DESIGN_RECORDING 选倒计时、录制中、已暂停）/ record-done（结果卡片）。
 // PANE_DESIGN_SCREEN = 假屏幕 PNG（原型 screenshot.html?s=screen，脚本 scripts/capture-screenshot.ps1 生成）；
 // PANE_DESIGN_SHOT = 输出文件：状态摆好后截一张主显示器（截图层盖满整屏，贴图状态下面是演示背景），写完回 .screenshot-shot。
 using Pane.Contracts;
@@ -25,6 +28,8 @@ public sealed partial class App
         if (Enum.TryParse<Settings.ThemeMode>(Environment.GetEnvironmentVariable("PANE_THEME"), true, out var theme))
             Store.Save(Store.Current with { General = Store.Current.General with { Theme = theme } });
         designScreenshot = Environment.GetEnvironmentVariable("PANE_DESIGN_SCREENSHOT") ?? "idle";
+        // 工具条照「服务都支持」的样子出「长截图」「录屏」（PANE_DESIGN_CAPTURE=0 看工程实现前的样子）
+        if (Environment.GetEnvironmentVariable("PANE_DESIGN_CAPTURE") is null) Environment.SetEnvironmentVariable("PANE_DESIGN_CAPTURE", "1");
         var png = Environment.GetEnvironmentVariable("PANE_DESIGN_SCREEN");
         DesignFreeze = async token => designFrame = (ScreenshotSample)await ScreenshotSample.CreateAsync(png, token);
         Screenshot.Request(ScreenshotSource.Hotkey);
@@ -53,7 +58,19 @@ public sealed partial class App
         var state = designScreenshot;
         // 下面的坐标是原型假屏幕（2560 × 1440）上的像素：群公告卡片 400～1560 × 380～1090
         var card = new ScreenRect(X(400), Y(380), X(1560) - X(400), Y(1090) - Y(380));
-        if (state == "idle") { main.DesignPointer(X(760), Y(640)); }
+        if (state == "format")
+        {
+            Store.Save(Store.Current with { Screenshot = Store.Current.Screenshot with { ColorFormat = Settings.ColorFormat.Oklab } });
+            main.DesignPointer(X(760), Y(640));
+        }
+        else if (state == "pins")
+        {
+            // 文字卡片、色卡（剪贴板读取归工程，这里直接给内容）
+            OpenPin(new PinContent(PinContentKind.Text, Text: "周四评审：\n1. 启动器走查\n2. 图片识别方案\n3. 下周排期\n记得带上打印好的预算表。"), new ScreenRect(X(700), Y(420), X(1340) - X(700), Y(700) - Y(420)));   // 不翻译：演示数据
+            OpenPin(new PinContent(PinContentKind.Color, Text: "#5874C9"), new ScreenRect(X(1500), Y(420), X(1860) - X(1500), Y(660) - Y(420)));
+            session.Close();
+        }
+        else if (state == "idle") { main.DesignPointer(X(760), Y(640)); }
         else if (state == "edge")
         {
             session.SetSelection(main, new ScreenRect(X(1700), Y(1180), X(2440) - X(1700), b.Bottom - Y(1180)));
@@ -89,8 +106,35 @@ public sealed partial class App
                 session.Marks.Add(new() { Kind = MarkTool.Mosaic, Brush = true, Level = 1, Scale = main.Monitor.Scale, Points = [P(470, 590), P(700, 594), P(930, 590)] });
                 session.Marks.Add(new() { Kind = MarkTool.Mosaic, Brush = true, Level = 1, Scale = main.Monitor.Scale, Points = [P(470, 642), P(1000, 646)] });
             }
+            if (state is "record" or "record-gif" or "recording" or "record-done")
+            {
+                if (state == "record-gif")
+                {
+                    Store.Save(Store.Current with { Screenshot = Store.Current.Screenshot with { Record = Store.Current.Screenshot.Recording with { Format = Settings.RecordFormat.Gif } } });
+                    session.SetSelection(main, b);
+                }
+                if (main.CropFrame(card) is { } pixels) designPoster = new ScreenshotImage(card.Width, card.Height, pixels);
+                session.EnterRecordMode();
+            }
+            if (state == "beauty")
+            {
+                Store.Save(Store.Current with { Screenshot = Store.Current.Screenshot with { Beautify = new(true, true, 1, true, "Pane · 设计组") } });   // 不翻译：演示数据
+                session.ToggleBeautify();
+            }
             main.RenderMosaic();
             session.Notify();
+            if (state == "size-menu") main.DesignSizeMenu();
+            if (state == "longshot") session.LongShot();
+            if (state is "recording" or "record-done")
+            {
+                session.StartRecord();
+                if (state == "record-done") { await Task.Delay(400); StopRecording(); await Task.Delay(900); }
+            }
+            if (state == "qr")
+            {
+                await Task.Delay(500);   // 等后台扫描（工程实现前返回空）结束，再放演示结果
+                session.SetQr(card, [new("https://example.com/pane/invite?code=8F2K", new ScreenRect(X(1250), Y(760), X(1450) - X(1250), Y(960) - Y(760)))]);
+            }
             if (state == "text")
             {
                 var text = Mark(MarkTool.Text, 1150, 448, 1150, 448, 0);

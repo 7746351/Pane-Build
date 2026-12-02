@@ -76,7 +76,32 @@ static partial class Program
                 Check(search.SearchMemory.Ranked(query).SequenceEqual(["screenshot"]), "截图命令记入搜索记忆");
             }
         }
-        running = false;
+        string[] delayed = ["延时截图", "yanshi", "ys", "delay"];
+        foreach (string query in delayed)
+        {
+            var item = (await search.SearchAsync(query, default)).Items.Single(i => i.Id == "delay-screenshot");
+            Check(item.Title == "延时截图" && item.Subtitle == "Pane" && item.Icon.Glyph == "timer", "延时命令匹配 " + query);
+            if (query != "delay") continue;
+            await search.ExecuteAsync(item, default);
+            Check(executor.Calls.Count == 0 && search.SearchMemory.Ranked(query).Contains(item.Id), "延时截图交由界面执行且记忆选择");
+        }
+        Check(!(await search.SearchAsync("record",default)).Items.Any(i=>i.Id=="record-screen"),"编码器不可用时隐藏录屏命令");
+        CommandSource.RecordingAvailable=true;
+        try
+        {
+            foreach(string query in new[]{"录屏","luping","lp","record"})
+            {
+                var item=(await search.SearchAsync(query,default)).Items.Single(i=>i.Id=="record-screen");
+                Check(item.Title=="录屏" && item.Icon.Glyph=="video","录屏命令匹配 "+query);
+                await search.ExecuteAsync(item,default);
+                Check(executor.Calls.Count==0 && search.SearchMemory.Ranked(query).Contains(item.Id),"录屏交由界面执行且记忆选择 "+query);
+            }
+            running=false;
+            Check(!(await search.SearchAsync("record",default)).Items.Any(i=>i.Id=="record-screen"),"截图能力停用时隐藏录屏命令");
+        }
+        finally { CommandSource.RecordingAvailable=false; }
+        foreach (string query in delayed)
+            Check(!(await search.SearchAsync(query, default)).Items.Any(i => i.Id == "delay-screenshot"), "延时截图停用 " + query);
         foreach (var query in queries)
             Check(!(await search.SearchAsync(query, default)).Items.Any(i => i.Id == "screenshot"), "截图能力停用 " + query);
     }

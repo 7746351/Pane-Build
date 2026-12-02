@@ -7,7 +7,7 @@
 #include "PanelKeys.h"
 #define API extern "C" __declspec(dllexport)
 namespace panelkeys {
-constexpr UINT Begin=WM_APP+1,End=WM_APP+2,Replay=WM_APP+3,Stop=WM_APP+4,Drain=WM_APP+5,Arm=WM_APP+6;
+constexpr UINT Begin=WM_APP+1,End=WM_APP+2,Replay=WM_APP+3,Stop=WM_APP+4,Drain=WM_APP+5,Arm=WM_APP+6,Bind=WM_APP+7;
 std::thread worker;
 HWND commandWindow=nullptr,recipient=nullptr;
 UINT notification=0;WPARAM generation=0;
@@ -88,6 +88,7 @@ LRESULT CALLBACK keyboard(int code,WPARAM kind,LPARAM data){
 }
 struct Request {HWND recipient;UINT message;WPARAM generation;pane::PanelMode mode;};
 LRESULT CALLBACK windowProc(HWND h,UINT m,WPARAM w,LPARAM l){
+ if(m==Bind){state.bind(reinterpret_cast<const pane::PaneChord*>(l),static_cast<int>(w));return 0;}
  if(m==Begin){
   if(state.count)drain(true);state.end();
   drainPosted=false;drainGeneration++;
@@ -139,6 +140,12 @@ bool ensure(){
 }
 }
 // 宿主 UI 线程串行调用；同步等待仅在控制路径，回调不获取锁。
+API void PanePanelKeysBind(const pane::PaneChord* chords,int count){
+ using namespace panelkeys;
+ if(!chords)count=0;
+ if(commandWindow)SendMessageW(commandWindow,Bind,count,reinterpret_cast<LPARAM>(chords));
+ else state.bind(chords,count);
+}
 API int PanePanelKeysBegin(HWND recipient,UINT message,WPARAM generation,int mode){
  using namespace panelkeys;if(!ensure())return 0;Request r{recipient,message,generation,static_cast<pane::PanelMode>(mode)};return static_cast<int>(SendMessageW(commandWindow,Begin,0,reinterpret_cast<LPARAM>(&r)));
 }

@@ -1,5 +1,5 @@
 // 设置窗口：剪贴板的「外观」和「标签」两组（设计负责人，2026-11-23）。docs/design.md「剪贴板操作列表、富文本、标签、编辑、高度」，原型 prototype/settings.html#clipboard。
-// 外观：按键提示三档（默认收起为按钮）、面板高度（拖动面板边缘改，这里显示当前值和恢复默认）。
+// 外观：按键提示三档（默认收起为按钮）、宽度三档、高度随内容 / 固定（拖动面板边缘改，这里显示当前值和恢复默认；PANE-24 剪贴板二期）。
 // 标签：改名（输入框，回车或离开时保存）、色点（无 + 6 个低饱和色，选中的外面一圈主题色环）、删除（只去掉标签，不删内容）。
 using Pane.Contracts;
 using Pane.Localization;
@@ -19,11 +19,18 @@ public sealed partial class SettingsView
     {
         var hints = Seg([("Always", Strings.Settings_Clipboard_HintsAlways), ("Button", Strings.Settings_Clipboard_HintsButton), ("Off", Strings.Settings_Clipboard_HintsOff)],
             c.KeyHints.ToString(), v => SaveClipboard(x => x with { KeyHints = Enum.Parse<ClipKeyHints>(v) }));
-        var heightRow = c.PanelHeight > 0
-            ? Row(Strings.Settings_Clipboard_PanelHeight, string.Format(Strings.Settings_Clipboard_PanelHeightDescription, Math.Round(c.PanelHeight)),
-                Button(Strings.Common_ResetDefaults, "refresh", () => { SaveClipboard(x => x with { PanelHeight = 0 }); Render(); }))
-            : Row(Strings.Settings_Clipboard_PanelHeight, Strings.Settings_Clipboard_PanelHeightDefault);
-        Group(Strings.Settings_Appearance, Row(Strings.Settings_Clipboard_KeyHints, Strings.Settings_Clipboard_KeyHintsDescription, hints), heightRow);
+        // 剪贴板二期（PANE-24）：宽度三档；高度「随内容 / 固定」，拖面板上下边缘改的是固定高度，随内容时是最高高度
+        var width = Seg([("Compact", Strings.Settings_Launcher_WidthCompact), ("Standard", Strings.Settings_Launcher_WidthStandard), ("Wide", Strings.Settings_Launcher_WidthWide)],
+            c.Width.ToString(), v => { SaveClipboard(x => x with { Width = Enum.Parse<ClipWidth>(v) }); Later(); });
+        var widthRow = Row(Strings.Settings_Clipboard_Width, string.Format(Strings.Settings_Clipboard_WidthDescription, (object?)ClipboardView.PanelWidthOf(c.Width)), width);
+        double h = c.PanelHeight > 0 ? Math.Round(c.PanelHeight) : 640;
+        var fit = c.HeightMode == ClipHeightMode.Fit;
+        var mode = Seg([("Fit", Strings.Settings_Clipboard_HeightFit), ("Fixed", Strings.Settings_Clipboard_HeightFixed)], c.HeightMode.ToString(),
+            v => { SaveClipboard(x => x with { HeightMode = Enum.Parse<ClipHeightMode>(v) }); Later(); });
+        var heightControls = new List<FrameworkElement> { mode };
+        if (c.PanelHeight > 0) heightControls.Add(IconButton("undo", Strings.Common_ResetDefaults, () => { SaveClipboard(x => x with { PanelHeight = 0 }); Render(); }));
+        var heightRow = Row(Strings.Settings_Clipboard_PanelHeight, string.Format(fit ? Strings.Settings_Clipboard_HeightFitDescription : Strings.Settings_Clipboard_HeightFixedDescription, (object?)h), heightControls);
+        Group(Strings.Settings_Appearance, Row(Strings.Settings_Clipboard_KeyHints, Strings.Settings_Clipboard_KeyHintsDescription, hints), widthRow, heightRow);
     }
 
     void RenderClipboardTags()

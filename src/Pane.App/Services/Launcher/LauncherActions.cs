@@ -65,12 +65,34 @@ internal abstract class LauncherActionPlatform
 {
     internal abstract ActionTarget? Resolve(string launch);
     internal virtual string? ExecutionAlias(string appId) => null;
+    internal virtual string? DefaultTerminalAppId() => null;
     internal abstract IReadOnlyList<UninstallEntry> ReadUninstall();
     internal abstract Task PropertiesAsync(string path,CancellationToken token);
 }
 
 internal sealed class WindowsLauncherActionPlatform:LauncherActionPlatform
 {
+    internal const string TerminalId="Microsoft.WindowsTerminal_8wekyb3d8bbwe!App";
+    internal const string TerminalPreviewId="Microsoft.WindowsTerminalPreview_8wekyb3d8bbwe!App";
+
+    internal static string? TerminalAppId(string? delegation) =>
+        Guid.TryParse(delegation,out var id) ? id.ToString() switch
+        {
+            "e12cff52-a866-4c77-9a90-f570a7aa2c6b" => TerminalId,
+            "86633f1f-6454-40ec-89ce-da4eba977ee2" => TerminalPreviewId,
+            _ => null
+        } : null;
+
+    internal override string? DefaultTerminalAppId()
+    {
+        try
+        {
+            using var key=Registry.CurrentUser.OpenSubKey(@"Console\%%Startup");
+            return TerminalAppId(key?.GetValue("DelegationTerminal") as string);
+        }
+        catch(Exception e) when(RegistryUnavailable(e)) { return null; }
+    }
+
     internal override string? ExecutionAlias(string appId)
     {
         int bang = appId.IndexOf('!');
@@ -168,6 +190,25 @@ internal sealed class WindowsLauncherActionPlatform:LauncherActionPlatform
 
 internal sealed class LauncherActions(LauncherActionPlatform platform,ILauncherExecutor executor,ILaunchProcess process)
 {
+    static bool CanUseTerminal(ActionTarget target)
+    {
+        if(Path.GetFileName(target.Path).ToLowerInvariant() is not ("cmd.exe" or "powershell.exe" or "pwsh.exe"))
+            return false;
+        // wt 会重组子命令行，只给含空格的参数补引号，且会解释分号和环境变量。
+        // 仅当这次重组能原样保留快捷方式的参数时才转发（包括 pwsh -WorkingDirectory ~）。
+        string original=target.RawArguments??string.Join(' ',target.Arguments.Select(PortableCatalog.Quote));
+        string forwarded=string.Join(' ',target.Arguments.Select(arg=>arg.Contains(' ')?$"\"{arg}\"":arg));
+        return target.Path.IndexOfAny(['%', ';'])<0 && original.IndexOfAny(['%', ';'])<0 && original==forwarded;
+    }
+
+    LaunchRequest ElevatedRequest(ActionTarget target)
+    {
+        string directory=Path.GetDirectoryName(target.Path)!;
+        if(CanUseTerminal(target) && platform.DefaultTerminalAppId() is {} appId && platform.ExecutionAlias(appId) is {} terminal)
+            return new(terminal,["-w","new","new-tab","-d",directory,"--",target.Path,..target.Arguments],directory,true);
+        return new(target.Path,target.Arguments,directory,true,target.RawArguments);
+    }
+
     internal ActionTarget? Target(LauncherItem item,IndexedApp? app)=>item.Kind switch {
         LauncherItemKind.App when app is {Packaged:true} => platform.ExecutionAlias(app.Launch) is {} alias
             ? new(alias, []) { AliasOnly = true } : null,
@@ -192,7 +233,7 @@ internal sealed class LauncherActions(LauncherActionPlatform platform,ILauncherE
             throw new LauncherActionException(Strings.Launcher_ActionUnavailable);
         if(target==null||!Enum.IsDefined(action)||item.Kind!=LauncherItemKind.App&&action is LauncherItemAction.RunAsAdmin or LauncherItemAction.Uninstall)throw new LauncherActionException(Strings.Launcher_ActionUnavailable);
         switch(action){
-            case LauncherItemAction.RunAsAdmin:await process.StartAsync(new(target.Path,target.Arguments,Path.GetDirectoryName(target.Path)!,true),token);break;
+            case LauncherItemAction.RunAsAdmin:await process.StartAsync(ElevatedRequest(target),token);break;
             case LauncherItemAction.OpenLocation:await executor.RevealAsync(target.Path,token);break;
             case LauncherItemAction.CopyPath:await executor.CopyAsync(target.Path,token);break;
             case LauncherItemAction.Properties:await platform.PropertiesAsync(target.Path,token);break;
@@ -210,13 +251,41 @@ internal sealed partial class LauncherSearch
     IndexedApp? ActionApp(LauncherItem item)=>Volatile.Read(ref snapshot).Apps.FirstOrDefault(a=>a.Id==item.Id);
     public async Task<IReadOnlyList<LauncherItemAction>> GetActionsAsync(LauncherItem item,CancellationToken cancellationToken)
     {
-        try{return await Task.Run(()=>{cancellationToken.ThrowIfCancellationRequested();var app=ActionApp(item);var result=actions.Get(item,actions.Target(item,app),app?.PortablePath!=null).ToList();if(app?.PortableKind is Pane.Settings.PortableKind.Program or Pane.Settings.PortableKind.Learned)result.Add(LauncherItemAction.RemoveFromApps);if(app!=null&&item.Kind==LauncherItemKind.App)result.Add(LauncherItemAction.EditAliases);if(item.Kind==LauncherItemKind.App)lock(sync){if(uses.ContainsKey(item.Id))result.Add(LauncherItemAction.RemoveFromRecent);}if(CanHide(item))result.Add(LauncherItemAction.HideFromSearch);cancellationToken.ThrowIfCancellationRequested();return result;},cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);}
+        try
+        {
+            return await Task.Run(() =>
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                var app = ActionApp(item);
+                var target = actions.Target(item, app);
+                var result = actions.Get(item, target, app?.PortablePath != null).ToList();
+                if (item.Kind == LauncherItemKind.App && app != null)
+                {
+                    if (store.Current.Launcher.SwitchToOpenWindow && FindAppWindows(app, target?.Path).Count > 0)
+                        result.Insert(0, LauncherItemAction.NewWindow);
+                    if (app.PortableKind is Pane.Settings.PortableKind.Program or Pane.Settings.PortableKind.Learned)
+                        result.Add(LauncherItemAction.RemoveFromApps);
+                    result.Add(LauncherItemAction.EditAliases);
+                    lock (sync) if (uses.ContainsKey(item.Id)) result.Add(LauncherItemAction.RemoveFromRecent);
+                }
+                if (CanHide(item)) result.Add(LauncherItemAction.HideFromSearch);
+                cancellationToken.ThrowIfCancellationRequested();
+                return result;
+            }, cancellationToken).WaitAsync(cancellationToken).ConfigureAwait(false);
+        }
         catch(OperationCanceledException){throw;}
         catch(Exception){throw new LauncherActionException(Strings.Launcher_ActionFailed);}
     }
-    public Task RunAsync(LauncherItem item,LauncherItemAction action,CancellationToken cancellationToken) =>
-        RunCoreAsync(item, action, action == LauncherItemAction.RunAsAdmin ? SelectionQuery(item) : null, cancellationToken);
-    async Task RunCoreAsync(LauncherItem item,LauncherItemAction action,string? query,CancellationToken cancellationToken)
+    public Task RunAsync(LauncherItem item,LauncherItemAction action,CancellationToken cancellationToken)
+    {
+        if (action == LauncherItemAction.NewWindow)
+        {
+            if (item.Kind != LauncherItemKind.App) throw new LauncherActionException(Strings.Launcher_ActionUnavailable);
+            return ExecuteCoreAsync(item, SelectionQuery(item), cancellationToken, false);
+        }
+        return RunCoreAsync(item, action, action == LauncherItemAction.RunAsAdmin ? SelectionQuery(item) : null, cancellationToken);
+    }
+    async Task RunCoreAsync(LauncherItem item,LauncherItemAction action,string? query,CancellationToken cancellationToken,bool openIfElevationUnavailable=false)
     {
         if(action==LauncherItemAction.EditAliases)throw new NotSupportedException(nameof(LauncherItemAction.EditAliases));
         try
@@ -230,7 +299,13 @@ internal sealed partial class LauncherSearch
                 var app = ActionApp(item);
                 if (app?.PortablePath != null && action == LauncherItemAction.Uninstall)
                     throw new LauncherActionException(Strings.Launcher_ActionUnavailable);
-                await actions.Run(item, actions.Target(item, app), action, cancellationToken).ConfigureAwait(false);
+                var target = actions.Target(item, app);
+                if (target == null && openIfElevationUnavailable && !store.Current.Launcher.AdminApps.Contains(item.Id))
+                {
+                    await ExecuteCoreAsync(item, query, cancellationToken, false).ConfigureAwait(false);
+                    return;
+                }
+                await actions.Run(item, target, action, cancellationToken).ConfigureAwait(false);
                 if (action == LauncherItemAction.RunAsAdmin)
                 {
                     RecordUse(item.Id);
@@ -249,10 +324,5 @@ internal sealed partial class LauncherSearch
         lock(sync)uses.Remove(item.Id);
         SearchMemory.Remove(item.Id);
         SaveUsage();
-    }
-    async Task ExecuteAppElevatedAsync(LauncherItem item,string? query,CancellationToken token)
-    {
-        if((await GetActionsAsync(item,token).ConfigureAwait(false)).Contains(LauncherItemAction.RunAsAdmin))await RunCoreAsync(item,LauncherItemAction.RunAsAdmin,query,token).ConfigureAwait(false);
-        else await ExecuteCoreAsync(item,query,token).ConfigureAwait(false);
     }
 }

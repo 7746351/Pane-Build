@@ -197,6 +197,7 @@ public sealed partial class App
                 a.launcherSearch = new(a.Store, new Pane.Services.Launcher.WindowsAppCatalog(a.Store.DirectoryPath), everything, new Pane.Services.Launcher.WindowsLauncherExecutor(c => a.queue.TryEnqueue(() => a.Command(c))), a.OpenTargets, screenshotEnabled: () => a.Screenshot != null);
                 a.launcherSearch.HotkeyIndexChanged += a.AppIndexChanged;
                 a.launcherSearch.NoteProvider = () => a.Notes;
+                a.launcherSearch.RecentFileProvider = () => a.Files;
                 a.launcherSearch.PowerTimerProvider = () => a.PowerTimer; a.WebSuggestions = new Pane.Services.Launcher.WebSuggestions(() => a.Store.Current.Launcher.WebSuggestions);
                 a.TerminalHistory = a.launcherSearch.TerminalHistory;
                 a.WebSearchHistory = a.launcherSearch.WebSearchHistory;

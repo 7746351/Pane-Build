@@ -4,15 +4,40 @@
 #include <list>
 namespace pane {
 // 数值对应设计契约 PanelKey；0 留给「没有通知」。不依赖 Windows，便于序列测试。
-enum PanelAction { PanelNone, PanelUp, PanelDown, PanelEnter, PanelShiftEnter, PanelQuick, PanelPin, PanelSend, PanelEscape, PanelType, PanelLeft, PanelRight, PanelDigit, PanelCopy, PanelRetry, PanelWords, PanelMore, PanelTags, PanelEdit, PanelPinPanel };
+enum PanelAction { PanelNone, PanelUp, PanelDown, PanelEnter, PanelShiftEnter, PanelQuick, PanelPin, PanelSend, PanelEscape, PanelType, PanelLeft, PanelRight, PanelDigit, PanelCopy, PanelRetry, PanelWords, PanelMore, PanelTags, PanelEdit, PanelPinPanel, PanelDelete, PanelNextFilter, PanelPrevFilter, PanelPinToScreen };
 // 数值对应设计契约 PanelKeyMode；0/1 兼容原来的 send 参数。
 enum class PanelMode { Clipboard, ClipboardWithSend, Super, SuperGrid };
+struct PaneChord { int action, modifiers, vk; };
 struct PanelModifiers { bool ctrl=false,alt=false,win=false,shift=false; unsigned altSides=0; };
 struct PanelEvent { unsigned vk=0,scan=0; bool down=false,extended=false,own=false; };
 struct PanelDecision { bool swallow=false,mask=false; PanelAction action=PanelNone; unsigned number=0; };
 struct PanelQueued { PanelEvent event; bool mask=false; };
 struct PanelKeys {
  static constexpr unsigned ReplayTimeoutMs=500;
+ std::array<PaneChord,12> chords{{
+  {PanelShiftEnter,4,0x0D},{PanelPin,1,'P'},{PanelPinPanel,5,'P'},{PanelMore,1,'K'},
+  {PanelTags,1,'T'},{PanelEdit,1,'E'},{PanelWords,1,'B'},{PanelSend,0,9},
+  {PanelDelete,4,0x2E},{PanelNextFilter,1,9},{PanelPrevFilter,5,9}
+ }};
+ void bind(const PaneChord* values,int length){
+  chords={};
+  for(int i=0;i<length && i<static_cast<int>(chords.size());i++)chords[i]=values[i];
+ }
+ PanelAction bound(unsigned vk,PanelModifiers m) const {
+  int mods=(m.ctrl?1:0)|(m.alt?2:0)|(m.shift?4:0)|(m.win?8:0);
+  for(const auto& chord:chords){
+   if(chord.vk!=static_cast<int>(vk)||chord.modifiers!=mods)continue;
+   switch(chord.action){
+    case PanelSend: if(mode!=PanelMode::ClipboardWithSend)continue;break;
+    case PanelWords: if(!wordsEnabled)continue;break;
+    case PanelShiftEnter: case PanelPin: case PanelPinPanel: case PanelMore: case PanelTags: case PanelEdit:
+    case PanelDelete: case PanelNextFilter: case PanelPrevFilter: case PanelPinToScreen: break;
+    default: continue;
+   }
+   return static_cast<PanelAction>(chord.action);
+  }
+  return PanelNone;
+ }
  bool active=false,typing=false,wordsEnabled=false;
  PanelMode mode=PanelMode::Clipboard;
  uint64_t typingAt=0;
@@ -63,19 +88,19 @@ struct PanelKeys {
     if(e.vk==0x43)r.action=PanelCopy;
     else if(e.vk==0x52)r.action=PanelRetry;
    }
-  }else if(!m.ctrl&&!m.alt&&!m.win){
-   if(!m.shift&&e.vk==0x26)r.action=PanelUp;
-   else if(!m.shift&&e.vk==0x28)r.action=PanelDown;
-   else if(e.vk==0x0D)r.action=m.shift?PanelShiftEnter:PanelEnter;
-   else if(!m.shift&&e.vk==9&&mode==PanelMode::ClipboardWithSend)r.action=PanelSend;
-   else if(!m.shift&&e.vk==0x1B)r.action=PanelEscape;
-   else if(character(e.vk))r.action=PanelType;
-  }else if(m.alt&&!m.ctrl&&!m.win&&e.vk>=0x31&&e.vk<=0x39){r.action=PanelQuick;r.number=e.vk-0x30;}
-  else if(m.ctrl&&!m.alt&&!m.win&&e.vk=='P')r.action=m.shift?PanelPinPanel:PanelPin;
-  else if(m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk=='K')r.action=PanelMore;
-  else if(m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk=='T')r.action=PanelTags;
-  else if(m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk=='E')r.action=PanelEdit;
-  else if(wordsEnabled&&m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk==0x42)r.action=PanelWords;
+  }else{
+   if(!m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk==0x26)r.action=PanelUp;
+   else if(!m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk==0x28)r.action=PanelDown;
+   else if(!m.ctrl&&!m.alt&&!m.win&&!m.shift&&e.vk==0x1B)r.action=PanelEscape;
+   else if(m.alt&&!m.ctrl&&!m.win&&e.vk>=0x31&&e.vk<=0x39){r.action=PanelQuick;r.number=e.vk-0x30;}
+   else{
+    r.action=bound(e.vk,m);
+    if(r.action==PanelNone&&!m.ctrl&&!m.alt&&!m.win){
+     if(e.vk==0x0D)r.action=PanelEnter;
+     else if(character(e.vk))r.action=PanelType;
+    }
+   }
+  }
   if(r.action!=PanelNone){
    r.swallow=true;
    if(r.action==PanelType){enqueue({e,false});typing=true;typingAt=now;}

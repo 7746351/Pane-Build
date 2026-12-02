@@ -100,10 +100,38 @@ internal sealed class WindowsSelectionPlatform : ISelectionPlatform
     public void Release(object snapshot)=>SelectionNative.PaneClipboardRelease((nint)snapshot);
     public void Restore(object snapshot){if(SelectionNative.PaneClipboardRestore((nint)snapshot)==0)throw new InvalidOperationException("剪贴板恢复失败");} // 不翻译：内部异常
 }
-internal sealed class SelectionActions(Action<string,Clipboard.ClipboardWriteMode>? write=null,Func<Clipboard.IPastePlatform>? paste=null) : ISelectionActions
+internal sealed class SelectionActions(Action<string,Clipboard.ClipboardWriteMode>? write=null,Func<Clipboard.IPastePlatform>? paste=null,
+    Func<string, Clipboard.ClipboardWriteMode, bool>? writeFiles=null) : ISelectionActions
 {
     public Task SearchWebAsync(string text,CancellationToken token){token.ThrowIfCancellationRequested();Process.Start(new ProcessStartInfo("https://www.bing.com/search?q="+Uri.EscapeDataString(text)){UseShellExecute=true})?.Dispose();return Task.CompletedTask;}
     public Task CopyAsync(string text,CancellationToken token)=>Sta.Run(()=>{token.ThrowIfCancellationRequested();Write(text);return true;});
+    public async Task CopyFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(paths);
+        string[] selection = paths.ToArray();
+        if (selection.Length == 0) throw new ArgumentException(null, nameof(paths));
+        string files = Clipboard.NativeClip.FileList(selection);
+        const Clipboard.ClipboardWriteMode mode = Clipboard.ClipboardWriteMode.UserCopy;
+        for (int attempt = 0; ; attempt++)
+        {
+            bool written = await Sta.Run(() =>
+            {
+                foreach (string path in selection)
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!Path.Exists(path)) throw new FileNotFoundException(Strings.Files_CopyMissing);
+                }
+                cancellationToken.ThrowIfCancellationRequested();
+                return writeFiles != null ? writeFiles(files, mode)
+                    : Clipboard.NativeClip.PaneClipWriteFormats(null, null, files, files.Length, mode, null, 0, null, 0) == 1;
+            }).ConfigureAwait(false);
+            if (written) return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (attempt == Clipboard.NativeClip.OpenRetryDelays.Length) throw new TimeoutException(Strings.Clipboard_WriteFailed);
+            await Task.Delay(Clipboard.NativeClip.OpenRetryDelays[attempt], cancellationToken).ConfigureAwait(false);
+        }
+    }
     public Task ReplaceSelectionAsync(string text,nint window,CancellationToken token)
     {
         long started=Environment.TickCount64; var platform=paste?.Invoke()??new Pane.Services.Clipboard.WindowsPastePlatform();

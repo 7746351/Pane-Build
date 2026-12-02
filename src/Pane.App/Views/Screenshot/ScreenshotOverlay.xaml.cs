@@ -35,6 +35,8 @@ public sealed partial class ScreenshotOverlay : UserControl
     bool wasIdle;
 
     ScreenRect? snap;
+    /// <summary>吸附框所在的顶层窗口（实时贴图用），桌面为 0。</summary>
+    nint snapWindow;
     CancellationTokenSource? snapQuery;
     (int X, int Y) pointer = (int.MinValue, int.MinValue);
     bool hovering;
@@ -100,6 +102,7 @@ public sealed partial class ScreenshotOverlay : UserControl
             session.Changed -= Refresh;
             session.MosaicChanged -= RenderMosaic;
             snapQuery?.Cancel();
+            CancelQr();
         };
     }
 
@@ -144,7 +147,8 @@ public sealed partial class ScreenshotOverlay : UserControl
         var windows = Session.Frame.WindowsAt(x, y);
         bool windowsOnly = (Microsoft.UI.Input.InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
         snap = windows.Count == 0 ? bounds : ClipToScreen(windowsOnly ? windows[^1].Bounds : windows[0].Bounds);
-        if (snap is { Width: < 4 } or { Height: < 4 }) snap = bounds;
+        snapWindow = windows.Count == 0 ? 0 : windows[^1].Window;
+        if (snap is { Width: < 4 } or { Height: < 4 }) { snap = bounds; snapWindow = 0; }
         Refresh();
         if (windows.Count == 0 || windowsOnly) return;
         var query = new CancellationTokenSource();
@@ -168,7 +172,7 @@ public sealed partial class ScreenshotOverlay : UserControl
     internal bool SelectSnap()
     {
         if (snap is not { } r) return false;
-        Session.SetSelection(this, r);
+        Session.SetSelection(this, r, snapWindow);
         Session.Notify();
         return true;
     }
@@ -180,6 +184,7 @@ public sealed partial class ScreenshotOverlay : UserControl
         if (Session.Finishing) return;
         var point = e.GetCurrentPoint(Root);
         Focus(FocusState.Programmatic);
+        if (SizeMenu.Visibility == Visibility.Visible) { HideSizeMenu(); e.Handled = true; return; }
         if (point.Properties.IsRightButtonPressed) { e.Handled = true; RightClick(); return; }
         if (!point.Properties.IsLeftButtonPressed) return;
         if (EditingText) { CommitText(); e.Handled = true; return; }
@@ -197,7 +202,7 @@ public sealed partial class ScreenshotOverlay : UserControl
             drag = DragKind.Pending;
             return;
         }
-        var hit = HandleAt(downDip);
+        var hit = Session.Restored ? null : HandleAt(downDip);   // 恢复的上次截图不改选区
         if (hit != null) { handle = hit; startSelection = sel; drag = DragKind.Resizing; return; }
         var mark = MarkAt(px, py);
         bool inside = sel.Contains((int)px, (int)py);
@@ -213,7 +218,7 @@ public sealed partial class ScreenshotOverlay : UserControl
         }
         if (Session.Tool != MarkTool.None && inside) { StartDrawing(px, py); return; }
         if (Session.Picked != null) { Session.Picked = null; Session.Notify(); }
-        if (inside) { startSelection = sel; drag = DragKind.Moving; return; }
+        if (inside) { startSelection = sel; drag = Session.Restored ? DragKind.None : DragKind.Moving; return; }
         // 选区外：没画标注时可以重新框选
         pressedOutside = true;
         drag = Session.HasMarks ? DragKind.None : DragKind.Pending;
@@ -337,8 +342,12 @@ public sealed partial class ScreenshotOverlay : UserControl
         var (px, py) = ToPhysical(p);
         e.Handled = true;
         if (MarkAt(px, py) is { Kind: MarkTool.Text } text && IsOwner) { EditText(text, false); return; }
-        // 双击吸到的窗口 / 选区：直接复制（选了工具时双击是在画）
-        if (Session.Selection is { } sel && Session.Owner == this && Session.Tool == MarkTool.None && sel.Contains((int)px, (int)py)) Session.Copy();
+        // 双击吸到的窗口 / 选区：直接复制（选了工具时双击是在画）；录屏模式 = 开始录制
+        if (Session.Selection is { } sel && Session.Owner == this && Session.Tool == MarkTool.None && sel.Contains((int)px, (int)py))
+        {
+            if (Session.RecordMode) Session.StartRecord();
+            else Session.Copy();
+        }
     }
 
     void RightClick()
@@ -359,7 +368,7 @@ public sealed partial class ScreenshotOverlay : UserControl
             var h = HandleAt(dip);
             if (h != null) cursor = h switch { "n" or "s" => NsCursor, "e" or "w" => WeCursor, "nw" or "se" => NwseCursor, _ => NeswCursor };
             else if (MarkAt(px, py) is { } m && (Session.Tool == MarkTool.None || m == Session.Picked)) cursor = MoveCursor;
-            else if (sel.Contains((int)px, (int)py)) cursor = Session.Tool switch { MarkTool.None => MoveCursor, MarkTool.Text => TextCursor, _ => CrossCursor };
+            else if (sel.Contains((int)px, (int)py)) cursor = Session.Tool switch { MarkTool.None => Session.Restored ? ArrowCursor : MoveCursor, MarkTool.Text => TextCursor, _ => CrossCursor };
             else cursor = Session.HasMarks ? ArrowCursor : CrossCursor;
         }
         else if (Session.Selection != null && Session.HasMarks) cursor = ArrowCursor;
@@ -521,6 +530,7 @@ public sealed partial class ScreenshotOverlay : UserControl
     // 设计预览（App.ScreenshotDesign.cs）：鼠标停在某处、正在输入一段文字
     internal void DesignPointer(int x, int y) { hovering = true; UpdatePointer(x, y); }
     internal void DesignEditText(ScreenMark mark) => EditText(mark, true);
+    internal void DesignSizeMenu() => ShowSizeMenu();
 
     // ---------------- 键盘 ----------------
 
@@ -533,6 +543,8 @@ public sealed partial class ScreenshotOverlay : UserControl
             if (e.Key == VirtualKey.Escape || e.Key == VirtualKey.Enter && ctrlDown) { CommitText(); e.Handled = true; }
             return;
         }
+        // 尺寸菜单的宽高输入框：按键交给输入框（回车、Esc 它自己处理）
+        if (e.OriginalSource is TextBox) return;
         bool ctrl = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Control) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
         bool shift = (InputKeyboardSource.GetKeyStateForCurrentThread(VirtualKey.Shift) & Windows.UI.Core.CoreVirtualKeyStates.Down) != 0;
         if (Session.Key(this, e.Key, ctrl, shift)) e.Handled = true;
@@ -564,10 +576,11 @@ public sealed partial class ScreenshotOverlay : UserControl
 
     internal void CopyColor()
     {
+        // 按设置的颜色格式复制（PANE-27）
         if (ColorAt(pointer.X, pointer.Y) is not { } c) return;
-        var hex = $"#{c.R:X2}{c.G:X2}{c.B:X2}";
+        var value = Session.FormatColor(c);
         Session.Close();
-        Session.App.CopyScreenshotColor(hex);
+        Session.App.CopyScreenshotColor(value);
     }
 
     Windows.UI.Color? ColorAt(int x, int y)

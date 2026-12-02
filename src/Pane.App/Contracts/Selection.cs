@@ -54,4 +54,12 @@ public interface ISelectionActions
 
     /// <summary>切回 <paramref name="window"/>，用 <paramref name="text"/> 替换原来的选中文字（粘贴）。</summary>
     Task ReplaceSelectionAsync(string text, nint window, CancellationToken cancellationToken);
+
+    /// <summary>
+    /// 把文件或文件夹写入剪贴板（PANE-31，issue 105，2026-12-02 设计定，任务 179）：同在资源管理器中按 Ctrl+C，之后可以粘贴到聊天窗口、资源管理器的目标文件夹。
+    /// 写 CF_HDROP 和「首选放置效果 = 复制」（粘贴到资源管理器是复制，不是移动），不写文字；按主动复制处理（080：带 Pane.SourceClipboard，进 Pane 的剪贴板历史、来源显示 Pane）。
+    /// 路径按给出的顺序，至少一个；有路径已不存在时什么也不写、抛 <see cref="FileNotFoundException"/>（Message 用 Strings.Files_CopyMissing）；
+    /// 剪贴板被占用照 080 退避重试，仍失败抛异常（Message 用 Strings.Clipboard_WriteFailed）。默认实现抛 NotSupportedException（工程实现前的过渡）。
+    /// </summary>
+    Task CopyFilesAsync(IReadOnlyList<string> paths, CancellationToken cancellationToken) => throw new NotSupportedException();
 }

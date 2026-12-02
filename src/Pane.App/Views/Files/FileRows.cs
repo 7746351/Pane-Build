@@ -112,9 +112,10 @@ public sealed partial class FileRow : INotifyPropertyChanged
     public int Index { get; }
     public MatchedText Match { get; }
     public string Folder => System.IO.Path.GetDirectoryName(Hit.Path) ?? Hit.Path;
-    public string Modified => FileKinds.When(Hit.Modified);
+    // 最近文件（PANE-30）：时间列写打开时间，不加粗（列表本来就是按最近打开排的，加粗没有区分作用）
+    public string Modified => FileKinds.When(Hit.Opened ?? Hit.Modified);
     /// <summary>今天改过的文件，时间加粗（issue 60）。</summary>
-    public Windows.UI.Text.FontWeight ModifiedWeight => Hit.Modified is { } m && m.ToLocalTime().Date == DateTime.Today ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
+    public Windows.UI.Text.FontWeight ModifiedWeight => Hit.Opened is null && Hit.Modified is { } m && m.ToLocalTime().Date == DateTime.Today ? Microsoft.UI.Text.FontWeights.SemiBold : Microsoft.UI.Text.FontWeights.Normal;
     // 文件夹的类型已经写在行尾标签里，大小这一行不再写「文件夹」
     public string Size => FileKinds.Size(Hit.Size);
     public Visibility SizeVisibility => Hit.Category == FileCategory.Folder ? Visibility.Collapsed : Visibility.Visible;

@@ -16,11 +16,20 @@ public sealed partial class SettingsView
     {
         var s = app.Store.Current;
         var global = new List<FrameworkElement>();
-        if (ModuleGate.On(ModuleIds.Launcher)) global.Add(LauncherHotkeyRow(Strings.Common_Launcher));
+        // 「用启动器替换开始菜单」紧跟启动器热键行（PANE-34，PR #97），两行与启动器「呼出」组共用
+        if (ModuleGate.On(ModuleIds.Launcher)) { global.Add(LauncherHotkeyRow(Strings.Common_Launcher)); global.AddRange(StartKeyRows()); }
         if (ModuleGate.On(ModuleIds.Clipboard)) global.Add(ClipboardHotkeyRow(Strings.Common_Clipboard));
         if (ModuleGate.On(ModuleIds.Words)) global.Add(WordsHotkeyRow(s.Words.Hotkey, s.Launcher.Hotkey, Strings.Module_Words_Name));
         if (ModuleGate.On(ModuleIds.Memo)) global.Add(MemoHotkeyRow(s.Memo.Hotkey, s.Launcher.Hotkey, Strings.Memo_Title));
-        if (ModuleGate.On(ModuleIds.Screenshot)) global.Add(ScreenshotHotkeyRow(Strings.Screenshot_Title));
+        if (ModuleGate.On(ModuleIds.Screenshot)) {
+            global.Add(ScreenshotHotkeyRow(Strings.Screenshot_Title));
+            global.Add(DelayHotkeyRow(Strings.Tray_DelayScreenshot));   // 延时截图（PANE-26）
+            if (app.CanRecord) global.Add(RecordHotkeyRow(Strings.Screenshot_Record));   // 录屏（PANE-29）
+            global.Add(PinHotkeyRow(Strings.Screenshot_Pin));   // 贴图热键（PANE-24，issue 103）
+            global.Add(PinsToggleHotkeyRow());   // 贴图管理（PANE-28）
+            global.Add(PinRestoreHotkeyRow());
+            global.Add(PinPassThroughHotkeyRow());
+        }
         if (ModuleGate.On(ModuleIds.Gestures))
         {
             try { global.Add(PauseHotkeyRow(app.GestureConfig.Settings.PauseHotkey)); }
@@ -38,6 +47,8 @@ public sealed partial class SettingsView
     /// <summary>启动器 Ctrl+K「设置快捷键」加进来的那一项：打开快捷键页时把它的热键框设为正在录入。</summary>
     internal static string? FocusAppHotkey { get; set; }
     string? appHotkeyQuery;   // 非 null = 正在挑要添加的应用
+    // 设计预览（只在演示模式）：PANE_DESIGN_APPHOTKEY_ADD=关键字，进页面就展开「添加应用」，展开动画播完后再填入关键字（issue 102 复现：候选是展开之后才长出来的）
+    string? designAppHotkeyAdd = Environment.GetEnvironmentVariable("PANE_DEMO") == "1" ? Environment.GetEnvironmentVariable("PANE_DESIGN_APPHOTKEY_ADD") : null;
 
     FrameworkElement[] AppHotkeyRows()
     {
@@ -61,13 +72,16 @@ public sealed partial class SettingsView
             };
             var entry = h;
             var box = Hotkey(h.Hotkey, launcher.Hotkey, k => SaveLauncher(x => x with { AppHotkeys = x.AppHotkeys.Select(a => a.AppId == entry.AppId ? a with { Hotkey = k } : a).ToArray() }));
-            if (FocusAppHotkey == h.AppId) { FocusAppHotkey = null; box.Loaded += (_, _) => box.Focus(FocusState.Programmatic); }
+            // 刚加进来的这一项：框直接进入录入（原来只给焦点，框上看不出变化，用户以为自动配的键改不了，issue 102）。
+            // 等框真的显示出来才消费标记：保存后宿主重新注册会再触发一次重建，先建的框可能还没显示就被换掉
+            if (FocusAppHotkey == h.AppId) box.Loaded += (_, _) => { if (FocusAppHotkey != entry.AppId) return; FocusAppHotkey = null; box.Record(); };
             var remove = IconButton("close", Strings.Common_Remove, () => { SaveLauncher(x => x with { AppHotkeys = x.AppHotkeys.Where(a => a.AppId != entry.AppId).ToArray() }); Render(); });
             var label = Text(info?.Name ?? h.Name, LabelProto);
             rows.Add(state == AppHotkeyState.Occupied
                 ? ListRow(AppIcon(info?.Icon), label, Strings.Settings_Hotkeys_AppSub, false, Status(false, sub), box, remove)
                 : ListRow(AppIcon(info?.Icon), label, sub, false, box, remove));
         }
+        if (designAppHotkeyAdd != null && appHotkeyQuery == null) { appHotkeyQuery = ""; revealKey = "apphotkey"; }
         rows.Add(appHotkeyQuery == null
             ? AddRow(Button(Strings.Settings_Hotkeys_AddApp, "plus", () => { appHotkeyQuery = ""; revealKey = "apphotkey"; Render(); }))
             : Reveal("apphotkey", [AppHotkeyPicker(apps.Values, launcher)]));
@@ -109,6 +123,7 @@ public sealed partial class SettingsView
         box.TextChanged += (_, _) => { appHotkeyQuery = box.Text; Fill(); };
         box.KeyDown += (_, e) => { if (e.Key == Windows.System.VirtualKey.Escape) { e.Handled = true; Collapse("apphotkey", () => { appHotkeyQuery = null; Render(); }); } };
         box.Loaded += (_, _) => box.Focus(FocusState.Programmatic);
+        if (designAppHotkeyAdd is { } typed) { designAppHotkeyAdd = null; box.Loaded += async (_, _) => { await Task.Delay(700); box.Text = typed; }; }
         var cancel = Button(Strings.Common_Cancel, null, () => Collapse("apphotkey", () => { appHotkeyQuery = null; Render(); }));
         var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8, Children = { box, cancel } };
         panel.Children.Add(line);

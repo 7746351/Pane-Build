@@ -8,6 +8,8 @@ static partial class Program
     {
         internal int Reads,Resolves;internal string? Property;
         internal Dictionary<string,string> ExecutionAliases = [];
+        internal string? DefaultTerminal;
+        internal override string? DefaultTerminalAppId() => DefaultTerminal;
         internal override string? ExecutionAlias(string appId) => ExecutionAliases.GetValueOrDefault(appId);
 
         internal IReadOnlyList<UninstallEntry> Entries=[new("one",@"C:\Fixture",null,"MsiExec.exe /X{fixture}",false)];

@@ -38,7 +38,7 @@ internal static partial class ClipboardClassifier
 {
     [GeneratedRegex(@"^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$")]
     private static partial Regex Hex();
-    [GeneratedRegex(@"^(rgb|rgba)\(\s*(\d{1,3})\s*,\s*(\d{1,3})\s*,\s*(\d{1,3})(?:\s*,\s*(0|1|0?\.\d+|1\.0+))?\s*\)$",RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"^(rgb|rgba)\(\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})\s*,\s*([0-9]{1,3})(?:\s*,\s*(0|1|0?\.\d+|1\.0+))?\s*\)$",RegexOptions.IgnoreCase)]
     private static partial Regex Rgb();
     [GeneratedRegex(@"\b(class|public|private|return|function|const|let|var|if|for|while|def|import)\b")]
     private static partial Regex Keyword();

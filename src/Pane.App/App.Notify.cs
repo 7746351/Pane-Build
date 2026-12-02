@@ -19,7 +19,9 @@ public sealed partial class App
         OperationCanceledException => null,
         Win32Exception { NativeErrorCode: 1223 } => null,                     // 用户在 UAC 提示里点了「否」
         Pane.Services.Clipboard.ClipboardTargetClosedException => Strings.Common_TargetClosed,
-        Pane.Services.Clipboard.ClipboardPermissionException or UnauthorizedAccessException => Strings.Common_InputPermissionDenied,
+        // Issue #95：目标窗口权限更高（管理员窗口），内容已经在系统剪贴板里，只是发不了 Ctrl+V，提示用户自己按
+        Pane.Services.Clipboard.ClipboardPermissionException => Strings.Clipboard_CopiedManualPaste,
+        UnauthorizedAccessException => Strings.Common_InputPermissionDenied,
         Pane.Services.Clipboard.ClipboardFocusException => Strings.Common_FocusFailed,
         TimeoutException => Strings.Common_Timeout,
         FileNotFoundException or DirectoryNotFoundException or Win32Exception { NativeErrorCode: 2 or 3 } => Strings.Common_FileNotFound,

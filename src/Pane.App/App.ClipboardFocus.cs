@@ -33,6 +33,7 @@ public sealed partial class App
         if(foreground==0)return false;
         GetWindowThreadProcessId(foreground,out uint pid);
         if(pid==(uint)Environment.ProcessId)return false;   // 从启动器等 Pane 自己的窗口切过来
+        keys.SetBindings(ClipboardView.KeyBindings(Store.Current.Clipboard));   // 面板快捷键可改（PANE-24）：每次接管前按当前设置下发
         if(!keys.Begin(foreground,ModuleGate.On(ModuleIds.Launcher))){view.Passive=false;return false;}
         clipboardKeys=true;
         view.Passive=true;

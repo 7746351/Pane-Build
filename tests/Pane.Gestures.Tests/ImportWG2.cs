@@ -115,7 +115,7 @@ static partial class Program
         executor.Execute(ConvertCmd(Cmd("SendKeys","Keys","{F8}{SLEEP 50}b")), Target);
         Check(fake.Log.SequenceEqual(["activate","down:119","up:119","down:66","up:66"]), "延时后发送菜单助记键");
         const string exe = @"D:\示例\工具.exe";
-        Check(ConvertCmd(Cmd("RunApp","Path",exe)) == new OpenCommand(exe), "打开路径");
+        Check(ConvertCmd(Cmd("RunApp","Path",exe)) is OpenCommand { SwitchToWindow: true } opened && opened.Target == exe, "二代导入打开路径默认切换");
         Check(ConvertCmd(Cmd("RunApp","Cmd", '"' + exe + '"')) == new OpenCommand(exe), "引号路径");
         string line = '"' + exe + "\" --demo";
         Check(ConvertCmd(Cmd("RunApp","Cmd",line)) is RunCommand r && r.CommandLine == line, "保留参数");

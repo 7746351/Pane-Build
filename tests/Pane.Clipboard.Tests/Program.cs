@@ -24,7 +24,17 @@ static partial class Program
         if(args is ["--hidden-paste",var output]){HiddenPasteTests(output);return;}
         string native=Path.GetFullPath(args[0]);
         NativeLibrary.SetDllImportResolver(Assembly.GetExecutingAssembly(),(name,_,_)=>name=="Pane.Native.dll"?NativeLibrary.Load(native):0);
-        if(args is [_,"--106"]){Clipboard106();TestResults.Pass();return;}
+        if(args is [_, "--106" or "--173" or "--174" or "--175" or "--177" or "--179"])
+        {
+            try
+            {
+                IsolatedClipboard(args[1] switch { "--106" => Clipboard106Cases, "--174" => Screenshot174Cases, "--175" => Pin175Cases, "--177" => Record177Copy, "--179" => CopyFiles179Clipboard, _ => Pin173Cases });
+                Console.WriteLine($"PASS clipboard {args[1]} assertions={checks}; isolatedWindowStation=1");
+                TestResults.Pass();
+            }
+            catch(Exception ex) { Console.Error.WriteLine(ex); Environment.ExitCode=1; }
+            return;
+        }
         if(args is [_,"production-fixture",var fixture]){
             string directory=Path.GetFullPath(fixture);if(Directory.Exists(directory))throw new InvalidOperationException("夹具目标已存在");
             Directory.CreateDirectory(directory);var store=new SettingsStore(directory,Defaults());
@@ -104,6 +114,7 @@ static partial class Program
         await ImageFileTests();
         PasteTests();
         await Capture080Tests();
+        await CopyFiles179Tests();
         Console.WriteLine($"PASS clipboard assertions={checks};systemClipboardRead=0;systemClipboardWrite=0;listenerStopped=1");
         TestResults.Pass();
     }

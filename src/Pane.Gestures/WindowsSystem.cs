@@ -3,7 +3,7 @@ using System.Runtime.InteropServices;
 using System.Text;
 namespace Pane.Gestures;
 
-public sealed class WindowsSystem(Action pause,Func<bool>? isActive=null,Action? screenshot=null) : ISystemOperations
+public sealed class WindowsSystem(Action pause,Func<bool>? isActive=null,Action? screenshot=null,string? logRoot=null) : ISystemOperations, IProgramWindowOperations
 {
     sealed class InputLease : IDisposable {public void Dispose()=>Win.PaneEndInput();}
     public IDisposable AcquireInput(){if(Win.PaneBeginInput()==0)throw new InvalidOperationException("输入事务繁忙，本次按键已放弃");return new InputLease();}
@@ -42,6 +42,20 @@ public sealed class WindowsSystem(Action pause,Func<bool>? isActive=null,Action?
     }
     public void Window(GestureTarget target,WindowAction action) {if(Win.PaneWindow(target.Window,(int)action)==0)throw new InvalidOperationException("窗口操作失败");}
     public void Open(string target) {Guard();using var p=Process.Start(new ProcessStartInfo(target){UseShellExecute=true});}
+    readonly AppWindows appWindows = new(logRoot);
+    string? IProgramWindowOperations.ResolveLink(string path)
+    {
+        Guard();
+        var target = new StringBuilder(32768);
+        return Win.PaneLauncherResolve(path, target, new(32768), new(32768), out _) == 1 ? target.ToString() : null;
+    }
+    bool IProgramWindowOperations.TrySwitch(string identity, bool packaged)
+    {
+        Guard();
+        var windows = appWindows.Find(identity, packaged);
+        Guard();
+        return appWindows.TrySwitch(windows);
+    }
     public void Screenshot()=>screenshot?.Invoke();
     public void Pause()=>pause();
 }
@@ -49,6 +63,8 @@ public sealed class WindowsSystem(Action pause,Func<bool>? isActive=null,Action?
 internal static class Win
 {
     const string Dll="Pane.Native.dll";
+    [DllImport(Dll, CharSet=CharSet.Unicode, ExactSpelling=true, CallingConvention=CallingConvention.Cdecl)]
+    internal static extern int PaneLauncherResolve(string parsing, StringBuilder target, StringBuilder args, StringBuilder icon, out int index);
     [DllImport(Dll)] internal static extern int PaneMouseActive();
     [DllImport(Dll)] internal static extern int PaneStart(int observe);
     [DllImport(Dll)] internal static extern int PaneEnterTestDesktop();

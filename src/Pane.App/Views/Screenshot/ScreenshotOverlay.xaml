@@ -4,6 +4,8 @@
   每块显示器一张，宿主在它下面画冻结的画面（Image，物理像素 1:1）。从下往上：马赛克层、标注层（物理像素坐标，整层缩放 1/缩放比例）、
   压暗（选区 / 吸附框挖空）、选区框和手柄、尺寸标牌、放大镜、底部提示、工具条和参数条。
   工具条是玻璃胶囊：应用内亚克力，采样的就是下面冻结的画面。
+  截图二期（2026-12-02，PANE-26 / 27，docs/design.md「截图二期」）：最底下加恢复上次截图的补丁图；压暗上面加美化预览层；
+  尺寸标牌挪到可点的画布（点开尺寸菜单）；工具条旁边加美化条、二维码小片；放大镜加一行按格式写的色值。
 -->
 <UserControl
     x:Class="Pane.Views.Screenshot.ScreenshotOverlay"
@@ -34,11 +36,39 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <!-- 尺寸菜单的宽高输入框：控件底色 + 描边，没有系统的清除按钮 -->
+        <Style x:Key="SizeBox" TargetType="TextBox">
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="FontFamily" Value="{StaticResource PaneFontUi}"/>
+            <Setter Property="Foreground" Value="{ThemeResource PaneText1Brush}"/>
+            <Setter Property="Background" Value="{ThemeResource PaneFillControlBrush}"/>
+            <Setter Property="BorderBrush" Value="{ThemeResource PaneStrokeBrush}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+            <Setter Property="Padding" Value="8,4,8,4"/>
+            <Setter Property="MinWidth" Value="0"/>
+            <Setter Property="MinHeight" Value="0"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}" BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="7">
+                            <ScrollViewer x:Name="ContentElement" Padding="{TemplateBinding Padding}"
+                                          HorizontalScrollMode="Disabled" VerticalScrollMode="Disabled"
+                                          HorizontalScrollBarVisibility="Hidden" VerticalScrollBarVisibility="Hidden"
+                                          IsTabStop="False" ZoomMode="Disabled"/>
+                        </Border>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <AcrylicBrush x:Key="BarAcrylicLight" TintColor="#FFF6F6F8" TintOpacity="0.55" TintLuminosityOpacity="0.85" FallbackColor="#F2F6F6F8"/>
         <AcrylicBrush x:Key="BarAcrylicDark" TintColor="#FF1C1C20" TintOpacity="0.55" TintLuminosityOpacity="0.85" FallbackColor="#F21C1C20"/>
     </UserControl.Resources>
 
     <Grid x:Name="Root" Background="Transparent">
+        <!-- 恢复上次截图：那一块原图（宿主画的冻结画面是这次的，补丁盖在上面） -->
+        <Canvas IsHitTestVisible="False">
+            <Image x:Name="RestorePatch" Stretch="Fill" Visibility="Collapsed"/>
+        </Canvas>
         <Image x:Name="MosaicImage" Stretch="Fill" IsHitTestVisible="False"/>
         <Canvas x:Name="MarksHost" IsHitTestVisible="False">
             <Canvas x:Name="MarksLayer"/>
@@ -51,14 +81,15 @@
                 </GeometryGroup>
             </Path.Data>
         </Path>
+        <!-- 美化预览：背景渐变、圆角外、阴影、水印（DIP，代码里画） -->
+        <Canvas x:Name="BeautyLayer" IsHitTestVisible="False"/>
         <Canvas x:Name="Chrome" IsHitTestVisible="False">
             <Border x:Name="SnapFrame" BorderThickness="2" BorderBrush="{StaticResource PaneAccentBrush}" Visibility="Collapsed"/>
             <Border x:Name="SelectionFrame" BorderThickness="1" BorderBrush="#E6FFFFFF" Visibility="Collapsed"/>
             <Canvas x:Name="Handles" Visibility="Collapsed"/>
             <Rectangle x:Name="PickedFrame" Stroke="{StaticResource PaneAccentBrush}" StrokeThickness="1" StrokeDashArray="4,3" Visibility="Collapsed"/>
-            <Border x:Name="SizeTag" Background="#A6000000" CornerRadius="6" Padding="8,2,8,2" Visibility="Collapsed">
-                <TextBlock x:Name="SizeText" Foreground="White" FontSize="12" LineHeight="18" FontFamily="{StaticResource PaneFontUi}"/>
-            </Border>
+            <!-- 认出的二维码：主题色虚线框 -->
+            <Canvas x:Name="QrFrames"/>
         </Canvas>
         <Canvas x:Name="EditLayer"/>
 
@@ -73,7 +104,9 @@
                             <Border x:Name="MagnifierSwatch" Width="10" Height="10" CornerRadius="3" BorderBrush="#80FFFFFF" BorderThickness="1" VerticalAlignment="Center"/>
                             <TextBlock x:Name="MagnifierHex" Foreground="White" FontSize="11" LineHeight="16" FontWeight="SemiBold" FontFamily="{StaticResource PaneFontUi}"/>
                         </StackPanel>
-                        <StackPanel x:Name="MagnifierHint" Orientation="Horizontal" Spacing="5" Opacity="0.75"/>
+                        <!-- 按设置的颜色格式（HEX 时不显示这一行） -->
+                        <TextBlock x:Name="MagnifierFormat" Foreground="#E6FFFFFF" FontSize="11" LineHeight="16" TextTrimming="CharacterEllipsis" FontFamily="{StaticResource PaneFontUi}" Visibility="Collapsed"/>
+                        <StackPanel x:Name="MagnifierHint" Spacing="3" Opacity="0.75"/>
                     </StackPanel>
                 </StackPanel>
             </Border>
@@ -86,6 +119,23 @@
         </Border>
 
         <Canvas>
+            <!-- 尺寸标牌：选区左上角外侧；框好后右边带小箭头，点开尺寸菜单（恢复的上次截图不能改） -->
+            <Border x:Name="SizeTag" Background="#A6000000" CornerRadius="6" Padding="8,2,6,2" Visibility="Collapsed">
+                <StackPanel Orientation="Horizontal" Spacing="3">
+                    <TextBlock x:Name="SizeText" Foreground="White" FontSize="12" LineHeight="18" FontFamily="{StaticResource PaneFontUi}"/>
+                    <c:PaneIcon x:Name="SizeChevron" Glyph="chev-d" Width="12" Height="12" Foreground="#CCFFFFFF" VerticalAlignment="Center"/>
+                </StackPanel>
+            </Border>
+            <Border x:Name="SizeMenu" Width="236" CornerRadius="12" Padding="6" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
+                <StackPanel x:Name="SizeMenuItems"/>
+            </Border>
+            <!-- 二维码：工具条左边一个小片（放不下放到工具条上下） -->
+            <Border x:Name="QrChip" Height="38" CornerRadius="12" Padding="10,0,5,0" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
+                <StackPanel x:Name="QrItems" Orientation="Horizontal" Spacing="8"/>
+            </Border>
+            <Border x:Name="Beauty" CornerRadius="12" Padding="8,6,8,6" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
+                <StackPanel x:Name="BeautyItems" Orientation="Horizontal" Spacing="6"/>
+            </Border>
             <Border x:Name="Bar" CornerRadius="14" Padding="5" BorderThickness="1" BorderBrush="{ThemeResource PaneStrokeBrush}" Visibility="Collapsed">
                 <StackPanel x:Name="BarItems" Orientation="Horizontal" Spacing="2"/>
             </Border>

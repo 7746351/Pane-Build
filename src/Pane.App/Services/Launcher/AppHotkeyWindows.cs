@@ -1,38 +1,29 @@
-using System.Runtime.InteropServices;
+using Pane.Contracts;
+using Pane.Gestures;
 
 namespace Pane.Services.Launcher;
 
-internal static class AppHotkeyWindows
+internal sealed partial class LauncherSearch
 {
-    delegate void Found(nint window);
-    [DllImport("Pane.Native.dll",CharSet=CharSet.Unicode,ExactSpelling=true)]
-    static extern void PaneFindAppWindows(string identity,int packaged,Found found);
-    [DllImport("user32.dll")] static extern nint GetForegroundWindow();
-    [DllImport("user32.dll")] static extern bool IsIconic(nint window);
-    [DllImport("user32.dll")] static extern nint SendMessageTimeoutW(nint window,uint message,nuint w,nint l,uint flags,uint timeout,out nuint result);
-    [DllImport("user32.dll")] static extern bool SetForegroundWindow(nint window);
+    readonly AppWindows appWindows;
 
-    internal static Task OpenAsync(IndexedApp app,Func<Task> launch)
+    List<nint> FindAppWindows(IndexedApp app, string? target)
     {
-        List<nint> windows=[];
-        string identity=app.Packaged || string.IsNullOrEmpty(app.Target)?app.Launch:app.Target;
-        PaneFindAppWindows(identity,app.Packaged?1:0,windows.Add);
-        return SwitchOrLaunch(windows,GetForegroundWindow(),IsIconic,
-            w=>SendMessageTimeoutW(w,0x112,0xf120,0,2,200,out _),w=>SetForegroundWindow(w),launch);
+        string? identity = app.Packaged ? app.Launch : string.IsNullOrEmpty(app.Target) ? target : app.Target;
+        return string.IsNullOrEmpty(identity) ? [] : appWindows.Find(identity, app.Packaged);
     }
 
-    internal static Task SwitchOrLaunch(List<nint> windows,nint foreground,Func<nint,bool> minimized,
-        Action<nint> restore,Action<nint> activate,Func<Task> launch)
+    bool SwitchToApp(IndexedApp app, CancellationToken token)
     {
-        if(windows.Count==0)return launch();
-        // 枚举顺序保留 Z 序；组内轮换按稳定句柄顺序，避免激活后只在前两窗之间跳。
-        nint target=windows[0];
-        if(windows.Contains(foreground)){
-            windows.Sort();
-            target=windows[(windows.IndexOf(foreground)+1)%windows.Count];
-        }
-        if(minimized(target))restore(target);
-        activate(target);
-        return Task.CompletedTask;
+        var windows = FindAppWindows(app, IndexedTarget(app)?.Path);
+        token.ThrowIfCancellationRequested();
+        return appWindows.TrySwitch(windows);
+    }
+
+    internal async Task PressHotkeyAsync(IndexedApp app)
+    {
+        var token = lifetime.Token;
+        if (await Task.Run(() => SwitchToApp(app, token), token).ConfigureAwait(false)) return;
+        await ExecuteCoreAsync(ApplicationSource.Item(app, LauncherGroups.Applications), null, token, false).ConfigureAwait(false);
     }
 }

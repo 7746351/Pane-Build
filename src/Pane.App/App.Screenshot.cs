@@ -29,12 +29,20 @@ public sealed partial class App
     {
         public override Task StartAsync(CancellationToken token)
         {
-            var service=new ScreenshotService(App.Store.DirectoryPath,!App.demo);
+            var service=new ScreenshotService(App.Store.DirectoryPath,!App.demo) { ScreenRecordingActive=()=>App.recording!=null };
             service.SetRecording(App.recordingHotkey);
             try { service.Apply(App.Store.Current.Screenshot); }
             catch { service.Dispose(); throw; }
             service.Requested+=App.OnScreenshot;
+            service.RecordRequested+=App.OnRecordRequested;
+            service.Countdown+=App.OnScreenshotCountdown;
+            service.PinRequested+=App.OnPinRequested;
+            service.PinInCapture+=App.OnPinInCapture;
+            service.PinsToggleRequested+=App.OnPinsToggleRequested;
+            service.PinRestoreRequested+=App.OnPinRestoreRequested;
+            service.PinPassThroughOffRequested+=App.OnPinPassThroughOffRequested;
             App.screenshot=service;
+            Services.Launcher.CommandSource.RecordingAvailable=App.CanRecord;
             return Task.CompletedTask;
         }
         public override async Task StopAsync(CancellationToken token)
@@ -42,9 +50,19 @@ public sealed partial class App
             if(App.screenshot is {} service)
             {
                 var pending=App.freezing;
+                service.CancelDelayed();
                 service.Requested-=App.OnScreenshot;
+                service.RecordRequested-=App.OnRecordRequested;
+                Services.Launcher.CommandSource.RecordingAvailable=false;
+                service.Countdown-=App.OnScreenshotCountdown;
+                service.PinRequested-=App.OnPinRequested;
+                service.PinInCapture-=App.OnPinInCapture;
+                service.PinsToggleRequested-=App.OnPinsToggleRequested;
+                service.PinRestoreRequested-=App.OnPinRestoreRequested;
+                service.PinPassThroughOffRequested-=App.OnPinPassThroughOffRequested;
                 App.CloseScreenshot();
                 foreach(var pin in App.pins.ToArray()) pin.Close();
+                App.ForgetScreenshotState();
                 service.Dispose();
                 App.screenshot=null;
                 if(pending!=null)
@@ -52,6 +70,8 @@ public sealed partial class App
             }
         }
     }
+    void OnPinRequested(object? sender, EventArgs args) => PinFromClipboard();
+    void OnPinInCapture(object? sender, EventArgs args) => PinFromCapture();
     async void OnScreenshot(object? sender,ScreenshotSource source)
     {
         if(closing || sender is not ScreenshotService service || service.Busy) return;

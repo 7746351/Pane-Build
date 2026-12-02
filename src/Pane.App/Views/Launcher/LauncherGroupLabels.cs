@@ -24,6 +24,7 @@ internal static class LauncherGroupLabels
         LauncherGroups.Actions => Strings.Launcher_Group_Actions,
         LauncherGroups.Timer => Strings.Launcher_Group_Timer,
         LauncherGroups.Direct => Strings.Common_Open,
+        LauncherGroups.RecentFiles => Strings.Launcher_Group_RecentFiles,   // PANE-30
         _ => group
     };
 }

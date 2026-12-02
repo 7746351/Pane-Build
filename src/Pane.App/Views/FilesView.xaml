@@ -196,11 +196,18 @@
                             <ColumnDefinition Width="*"/>
                         </Grid.ColumnDefinitions>
                     </Grid>
-                    <StackPanel Grid.Row="4" Orientation="Horizontal" Spacing="6">
-                        <!-- 为对话框选时换成这一项的对话框动作（跳转 / 打开 / 填入文件名 / 保存到此处 / 使用此文件名） -->
-                        <Button x:Name="PrimaryButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_Open}" Click="OnOpenSelected"/>
-                        <Button x:Name="SecondaryButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Files_ContainingFolder}" Click="OnRevealSelected"/>
-                        <Button Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_CopyPath}" Click="OnCopyPath"/>
+                    <!-- 两行（PANE-31，2026-12-02）：上面打开类，下面复制类。预览栏 268 宽放不下一行四个 -->
+                    <StackPanel Grid.Row="4" Spacing="6">
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <!-- 为对话框选时换成这一项的对话框动作（跳转 / 打开 / 填入文件名 / 保存到此处 / 使用此文件名） -->
+                            <Button x:Name="PrimaryButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_Open}" Click="OnOpenSelected"/>
+                            <Button x:Name="SecondaryButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Files_ContainingFolder}" Click="OnRevealSelected"/>
+                        </StackPanel>
+                        <StackPanel Orientation="Horizontal" Spacing="6">
+                            <!-- 复制文件：文件夹写「复制文件夹」；成功后按钮文字短暂换成「已复制」 -->
+                            <Button x:Name="CopyFileButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_CopyFile}" Click="OnCopyFile"/>
+                            <Button x:Name="CopyPathButton" Style="{StaticResource PaneTextButton}" CornerRadius="14" Content="{x:Bind loc:Strings.Common_CopyPath}" Click="OnCopyPath"/>
+                        </StackPanel>
                     </StackPanel>
                 </Grid>
             </Border>

@@ -31,7 +31,12 @@ public sealed partial class App
 
     UIElement CreateScreenshotOverlay(IScreenshotFrame frame, ScreenshotMonitor monitor)
     {
-        if (screenshotUi?.Frame != frame) screenshotUi = new ScreenshotSession(this, frame);
+        if (screenshotUi?.Frame != frame)
+        {
+            screenshotUi = new ScreenshotSession(this, frame);
+            // 录屏热键 / 托盘 / 启动器打开的（PANE-29）：直接进录屏模式
+            if (TakeRecordIntent()) screenshotUi.EnterRecordMode();
+        }
         var session = screenshotUi;
         var view = new ScreenshotOverlay(session, monitor, Glass.Dark);
         session.Overlays.Add(view);
@@ -58,6 +63,46 @@ public sealed partial class App
         }
         catch (Exception e) { ReportFailure(Strings.Common_Copy, e); }
     }
+
+    /// <summary>
+    /// 「贴图」热键（PANE-24，issue 103）：把系统剪贴板里现在的内容贴到屏幕，中心对着鼠标。宿主收到 <see cref="IScreenshotService.PinRequested"/> 时调（任务 173 接线）。
+    /// 贴图进阶（PANE-28）起图片、动图、文字（文字卡片）、颜色（色卡）都能贴。
+    /// </summary>
+    internal void PinFromClipboard() => _ = ShowPin(s => s.ReadPinAsync(CancellationToken.None));
+
+    /// <summary>剪贴板面板「贴到屏幕」（PANE-24）：同上，内容来自历史里的这一条。</summary>
+    internal void PinClipEntry(ClipEntry entry) => _ = ShowPin(s => s.ReadPinAsync(entry, CancellationToken.None));
+
+    /// <summary>截图层开着时按了「贴图」热键（<see cref="IScreenshotService.PinInCapture"/>，173 接线）：等于工具条「贴图」（F3），没有选区时不做事。</summary>
+    internal void PinFromCapture() { if (screenshotUi is { Selection: not null } session) session.Pin(); }
+
+    async Task ShowPin(Func<IScreenshotService, Task<PinContent?>> read)
+    {
+        if (Screenshot is not { } service || !AllowModule(ModuleIds.Screenshot)) return;
+        try
+        {
+            var content = await read(service);
+            Native.GetCursorPos(out var at);
+            switch (content)
+            {
+                case { Kind: PinContentKind.Image, Image: { } image }:
+                    OpenPin(content, new ScreenRect(at.X - image.Width / 2, at.Y - image.Height / 2, image.Width, image.Height));
+                    break;
+                case { Kind: PinContentKind.Text or PinContentKind.Color, Text: { Length: > 0 } }:
+                {
+                    // 文字卡片、色卡：先按估计大小建窗（物理像素），贴图按排好的版面改大小，左上角不动
+                    double scale = GetDpiForSystem() / 96.0;
+                    int w = (int)Math.Round((content.Kind == PinContentKind.Color ? 180 : 320) * scale), h = (int)Math.Round((content.Kind == PinContentKind.Color ? 120 : 160) * scale);
+                    OpenPin(content, new ScreenRect(at.X - w / 2, at.Y - h / 2, w, h));
+                    break;
+                }
+                default: ScreenshotNotice(Strings.Screenshot_PinNothing); break;
+            }
+        }
+        catch (Exception e) { ReportFailure(Strings.Screenshot_Pin, e); }
+    }
+
+    void OpenPin(PinContent content, ScreenRect bounds) => OpenScreenshotPin(bounds, host => lastPin = new ScreenshotPinView(this, host, content));
 
     internal void PinScreenshot(ScreenshotImage image, ScreenRect bounds)
     {
@@ -92,7 +137,7 @@ public sealed partial class App
         catch (Exception e) { ReportFailure(Strings.Common_Save, e); }
     }
 
-    internal void ShowPinMenu(ScreenshotPinView pin, int x, int y)
+    internal void ShowPinMenu(IPinTarget pin, int x, int y)
     {
         if (closing) return;
         if (pinMenuPanel == null)
@@ -105,7 +150,7 @@ public sealed partial class App
         }
         if (pinMenuView!.Target is { } old && old != pin) old.MenuOpen = false;
         pin.MenuOpen = true;
-        pinMenuView.Apply(pin, Modules is not { } m || m.IsActive(ModuleIds.Ai));
+        pinMenuView.Apply(this, pin, ScreenshotAiOn);
         foreach (var other in panels.Values) if (other != pinMenuPanel && !KeepPinned(other)) other.Hide();
         current = pinMenuPanel;
         pinMenuPanel.Show(true, x, y, !demo);

@@ -6,8 +6,7 @@ using Windows.Graphics;
 
 namespace Pane.Hosting;
 
-// 设计视图可以从指针事件调用 BeginDrag、Resize，从完成按钮调用 App.CloseScreenshot。
-public sealed class ScreenshotWindow
+public sealed class ScreenshotWindow : IPinWindowHost
 {
     internal const string OverlayClassPrefix="PaneScreenshotOverlay";
     readonly string className;
@@ -51,11 +50,15 @@ public sealed class ScreenshotWindow
         if(message==0x10) { Close(); return 0; }
         if(message==5 && island!=null)
             island.SiteBridge.MoveAndResize(new RectInt32(0,0,(int)l&0xffff,((int)l>>16)&0xffff));
-        if(message==0x2e0 && pin)
+        if(message==0x2e4 && pin && Native.GetWindowRect(window,out var current)) // WM_GETDPISCALEDSIZE
         {
-            var rect=Marshal.PtrToStructure<Native.Rect>(l);
-            Native.SetWindowPos(window,-1,rect.Left,rect.Top,rect.Right-rect.Left,rect.Bottom-rect.Top,0x10);
+            // 贴图缩放以原图物理像素为单位；让系统按当前像素尺寸计算跨屏建议位置。
+            Marshal.WriteInt32(l,current.Right-current.Left);
+            Marshal.WriteInt32(l,4,current.Bottom-current.Top);
+            return 1;
         }
+        // 贴图位置由指针拖动决定，内容岛自行处理 DPI 通知。
+        if(message==0x2e0 && pin) return 0;
         if(message==6 && pin)
         {
             bool active=(w&0xffff)!=0;
@@ -92,11 +95,28 @@ public sealed class ScreenshotWindow
     {
         if(pin && width>0 && height>0) Native.SetWindowPos(hwnd,-1,0,0,width,height,0x12);
     }
-    public void BeginDrag()
+    public void MoveTo(int x,int y)
     {
-        if(!pin) return;
-        ReleaseCapture();
-        SendMessageW(hwnd,0xA1,2,0);
+        if(pin && !closed) Native.SetWindowPos(hwnd,0,x,y,0,0,0x15);
+    }
+    public void SetVisible(bool visible)
+    {
+        if(pin && !closed) Native.ShowWindow(hwnd,visible ? 4 : 0);
+    }
+    public void SetClickThrough(bool on)
+    {
+        if(pin && !closed) SetMouseTransparent(hwnd,on);
+    }
+    // 分层顶级窗口的透明命中测试覆盖整个子树，修改样式不重置分层窗口的 alpha。
+    internal static void SetMouseTransparent(nint window,bool on)
+    {
+        if(on)
+        {
+            var capture=GetCapture();
+            if(capture==window || Native.IsChild(window,capture)) ReleaseCapture();
+        }
+        int style=GetWindowLongW(window,-20);
+        SetWindowLongW(window,-20,on ? style | 0x20 : style & ~0x20);
     }
     public void SetOpacity(double opacity)
     {
@@ -107,5 +127,7 @@ public sealed class ScreenshotWindow
     }
     [DllImport("user32",SetLastError=true)] static extern bool SetLayeredWindowAttributes(nint window,uint key,byte alpha,uint flags);
     [DllImport("user32")] static extern bool ReleaseCapture();
-    [DllImport("user32")] static extern nint SendMessageW(nint hwnd,uint msg,nuint w,nint l);
+    [DllImport("user32")] static extern nint GetCapture();
+    [DllImport("user32")] static extern int GetWindowLongW(nint window,int index);
+    [DllImport("user32")] static extern int SetWindowLongW(nint window,int index,int value);
 }

@@ -29,7 +29,11 @@ internal sealed class PinyinTable
     public SearchName CreateLocalized(string display, string simplified) => Create(simplified).WithDisplayName(display);
 }
 internal sealed record NameToken(int Offset,int Length,string[] Full,string[] Initials);
-internal sealed record NameMatch(int Score,IReadOnlyList<TextSpan> Spans);
+internal sealed record NameMatch(int Score,IReadOnlyList<TextSpan> Spans)
+{
+    // 文字整名和开头命中最优先，其次是连续文字和拼音，再是离散字符。
+    public int Band => Score >= 100 ? 2 : Score >= 35 ? 1 : 0;
+}
 internal sealed class SearchName(string name,NameToken[] tokens)
 {
     bool phoneticHighlights = true;

@@ -26,10 +26,36 @@ public sealed partial class SettingsView
         var s = app.Store.Current;
         var conflict = app.HotkeyConflicts.FirstOrDefault(c => c.Target == "launcher");
         var hotkey = Hotkey(s.Launcher.Hotkey, s.Clipboard.Hotkey, h => app.Store.Save(app.Store.Current with { Launcher = app.Store.Current.Launcher with { Hotkey = h } }), doubleTap: true);
+        // 替换了开始菜单又不保留热键：宿主不注册这组热键（ShellHotkeyBindings.LauncherHotkeyOn），照剪贴板「仅通过 Win+V」写明已停用；
+        // 框仍可改，打开「保留原来的呼出热键」后用新的。没注册就谈不上占用，不显示冲突
+        if (s.Launcher.StartKey && s.Launcher.StartOnly) return Row(label, Strings.Settings_Hotkeys_StartOnlyStatus, hotkey);
         string? hotkeyDesc = conflict != null ? null : DevHotkey("launcher") ?? (s.Launcher.Hotkey.DoubleTap ? Strings.Settings_Hotkey_DoubleTapHint : null);
         return conflict != null
             ? Row(label, Strings.Settings_Hotkey_ConflictDescription, Status(false, ConflictText(conflict)), hotkey)
             : Row(label, hotkeyDesc, hotkey);
+    }
+
+    // 用启动器替换开始菜单（PANE-34，PR #97）：快捷键页和启动器「呼出」组共用，紧跟热键行。
+    // 打开后下面展开「保留原来的呼出热键」，照「用 Pane 替换 Win+V」下的同名开关：界面上是「保留」（默认开），存的是反过来的 StartOnly。
+    // 两个开关都只存本机、不同步（SyncData.Local）
+    List<FrameworkElement> StartKeyRows()
+    {
+        var l = app.Store.Current.Launcher;
+        var rows = new List<FrameworkElement>
+        {
+            Row(Strings.Settings_Hotkeys_StartKey, Strings.Settings_Hotkeys_StartKeyDescription,
+                Switch(l.StartKey, v =>
+                {
+                    SaveLauncher(x => x with { StartKey = v });
+                    // 打开：等开关播完再重建，子行从 0 高长出来；关闭：子行先收起再重建（上面热键行的说明也跟着变）
+                    if (v) { revealKey = "startonly"; Later(); }
+                    else Collapse("startonly", () => Render());
+                })),
+        };
+        if (l.StartKey)
+            rows.Add(Reveal("startonly", [Row(Strings.Settings_Hotkeys_StartOnly, Strings.Settings_Hotkeys_StartOnlyDescription,
+                Switch(!l.StartOnly, keep => { SaveLauncher(x => x with { StartOnly = !keep }); Later(); }))]));   // 上面热键行的说明跟着变
+        return rows;
     }
 
     void RenderLauncher()
@@ -46,25 +72,29 @@ public sealed partial class SettingsView
         // 记住搜索时的选择（121，issue 69 / 86）：「清空」删掉全部记录，没有记录时变灰
         var clearSelections = Button(Strings.Common_Clear, "trash", () => { app.SearchMemory?.Clear(); selectionsCleared = true; Render(); });
         Enable(clearSelections, !selectionsCleared && (app.SearchMemory?.Count ?? 0) > 0);
-        Group(Strings.Settings_Launcher_Activation,
+        Group(Strings.Settings_Launcher_Activation, [
             hotkeyRow,
+            .. StartKeyRows(),
             Row(Strings.Settings_Launcher_Position, moved ? Strings.Settings_Launcher_PositionSaved : Strings.Settings_Launcher_PositionDefault, reset),
             Row(Strings.Settings_Launcher_HideOnBlur, Strings.Settings_Launcher_HideOnBlurDescription, Switch(l.HideOnBlur, v => SaveLauncher(x => x with { HideOnBlur = v }))),
             Row(Strings.Settings_Launcher_ArrowKeysMoveCaret, Strings.Settings_Launcher_ArrowKeysMoveCaretDescription, Switch(l.ArrowKeysMoveCaret, v => SaveLauncher(x => x with { ArrowKeysMoveCaret = v }))),
-            // 098 / issue 49：不想在启动器里看到 Windows 设置和控制面板的项目
-            Row(Strings.Settings_Launcher_SearchSystemSettings, Strings.Settings_Launcher_SearchSystemSettingsDescription, Switch(l.SearchSystemSettings, v => SaveLauncher(x => x with { SearchSystemSettings = v }))),
+            // 098 / issue 49 的「搜索系统设置」开关 2026-12-01 并进「搜索结果板块」的「系统设置」一行（隐藏 = 关），PANE-23
             Row(Strings.Settings_Launcher_KeepInput, Strings.Settings_Launcher_KeepInputDescription,
                 Seg([("Clear", Strings.Common_Clear), ("OneMinute", Strings.Settings_Launcher_KeepOneMinute), ("Always", Strings.Settings_Launcher_KeepAlways)], l.KeepInput.ToString(),
                     v => SaveLauncher(x => x with { KeepInput = Enum.Parse<KeepInputMode>(v) }))),
             Row(Strings.Settings_Launcher_Home, l.Home == LauncherHome.Nothing ? Strings.Settings_Launcher_HomeNone : Strings.Settings_Launcher_HomeRecentDescription,
                 Seg([("RecentAndPinned", Strings.Settings_Launcher_HomeRecent), ("RecentOnly", Strings.Settings_Launcher_HomeRecentOnly), ("PinnedOnly", Strings.Settings_Launcher_HomePinned), ("Nothing", Strings.Settings_Launcher_HomeHidden)], l.Home.ToString(),
                     v => { SaveLauncher(x => x with { Home = Enum.Parse<LauncherHome>(v) }); Later(); })),
+            // 最近文件（PANE-30，issue 96）：默认关，打开后首页在应用下方列出；文件窗口未输入时、「最近文件」命令不受它影响
+            Row(Strings.Settings_Launcher_HomeRecentFiles, Strings.Settings_Launcher_HomeRecentFilesDescription, Switch(l.HomeRecentFiles, v => SaveLauncher(x => x with { HomeRecentFiles = v }))),
             Row(Strings.Settings_Launcher_ExpandOnOpen, Strings.Settings_Launcher_ExpandOnOpenDescription, expand),
+            // 打开应用时切换到已有窗口（PANE-32，issue 106）：默认开；Ctrl+K「打开新窗口」照常另开
+            Row(Strings.Settings_Launcher_SwitchToWindow, Strings.Settings_Launcher_SwitchToWindowDescription, Switch(l.SwitchToOpenWindow, v => SaveLauncher(x => x with { SwitchToOpenWindow = v }))),
             Row(Strings.Settings_Launcher_LearnSelections, selectionsCleared ? Strings.Settings_Launcher_CommandsCleared : Strings.Settings_Launcher_LearnSelectionsDescription,
                 Switch(l.LearnSelections, v => SaveLauncher(x => x with { LearnSelections = v })), clearSelections),
             Row(Strings.Settings_Launcher_AutoAttach, Strings.Settings_Launcher_AutoAttachDescription,
                 Seg([("0", Strings.Common_Off), ("1", Strings.Settings_Launcher_AttachOneSecond), ("3", Strings.Settings_Launcher_AttachThreeSeconds), ("5", Strings.Settings_Launcher_AttachFiveSeconds)], l.AutoAttachSeconds.ToString(),
-                    v => SaveLauncher(x => x with { AutoAttachSeconds = int.Parse(v) }))));
+                    v => SaveLauncher(x => x with { AutoAttachSeconds = int.Parse(v) })))]);
 
         // 外观（issue 24）：宽度三档、应用最多几行、文件最多几个；启动器下次呼出时生效
         int cols = LauncherView.Geometry(l.Width).Columns;
@@ -78,6 +108,7 @@ public sealed partial class SettingsView
             Row(Strings.Settings_Launcher_FileRows, Strings.Settings_Launcher_FileRowsDescription,
                 Seg([.. new[] { 3, 5, 8, 10 }.Select(n => (n.ToString(), string.Format(Strings.Settings_Launcher_ItemsCount, (object?)n)))], l.FileRows.ToString(),
                     v => SaveLauncher(x => x with { FileRows = int.Parse(v) }))));
+        RenderLauncherSections(l);
         // Pane 云（2026-11-24，docs/cloud.md「个人资料、头像、铭牌」）：搜索行右侧显示 Pane 标志还是账号头像；创始会员的头像外圈金属环可以关
         if (app.Modules.IsActive(ModuleIds.Cloud))
         {
@@ -194,7 +225,7 @@ public sealed partial class SettingsView
         {
             bool def = e.Keyword == l.DefaultEngine;
             var label = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 6 };
-            label.Children.Add(Text(e.Name, LabelProto));
+            label.Children.Add(Text(e.Label, LabelProto));
             label.Children.Add(Chip(e.Keyword));
             if (def) label.Children.Add(Chip(Strings.Common_Default));
             var tail = new List<FrameworkElement>();

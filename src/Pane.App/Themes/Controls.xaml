@@ -15,6 +15,10 @@
         <ResourceDictionary x:Key="Light">
             <!-- 提示气泡的底（下面 ToolTip 样式用）：着色 = PaneTintColor -->
             <AcrylicBrush x:Key="PaneToolTipBackgroundBrush" TintColor="#FFF6F6F8" TintOpacity="0.42" TintLuminosityOpacity="0.85" FallbackColor="#F2F6F6F8"/>
+            <!-- 启动器 Alt / Ctrl 序号徽章（issue 100）：磨砂片上的薄白（浅色 40%、深色 15%），描边上亮下淡当高光边；
+                 底下压着的图标由 Views/Controls/FrostBackdrop 画成模糊，面板玻璃照常透上来 -->
+            <SolidColorBrush x:Key="PaneBadgeFrostBrush" Color="#66FFFFFF"/>
+            <LinearGradientBrush x:Key="PaneBadgeEdgeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#F2FFFFFF" Offset="0"/><GradientStop Color="#1A000000" Offset="1"/></LinearGradientBrush>
             <SolidColorBrush x:Key="TextControlForeground" Color="{ThemeResource PaneText1Color}"/>
             <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{ThemeResource PaneText1Color}"/>
             <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{ThemeResource PaneText1Color}"/>
@@ -26,13 +30,15 @@
         </ResourceDictionary>
         <ResourceDictionary x:Key="Dark">
             <AcrylicBrush x:Key="PaneToolTipBackgroundBrush" TintColor="#FF1C1C20" TintOpacity="0.42" TintLuminosityOpacity="0.85" FallbackColor="#F21C1C20"/>
+            <SolidColorBrush x:Key="PaneBadgeFrostBrush" Color="#26FFFFFF"/>
+            <LinearGradientBrush x:Key="PaneBadgeEdgeBrush" StartPoint="0,0" EndPoint="0,1"><GradientStop Color="#66FFFFFF" Offset="0"/><GradientStop Color="#14FFFFFF" Offset="1"/></LinearGradientBrush>
             <SolidColorBrush x:Key="TextControlForeground" Color="{ThemeResource PaneText1Color}"/>
             <SolidColorBrush x:Key="TextControlForegroundPointerOver" Color="{ThemeResource PaneText1Color}"/>
             <SolidColorBrush x:Key="TextControlForegroundFocused" Color="{ThemeResource PaneText1Color}"/>
             <SolidColorBrush x:Key="TextControlPlaceholderForeground" Color="{ThemeResource PaneText3Color}"/>
             <SolidColorBrush x:Key="TextControlPlaceholderForegroundPointerOver" Color="{ThemeResource PaneText3Color}"/>
             <SolidColorBrush x:Key="TextControlPlaceholderForegroundFocused" Color="{ThemeResource PaneText3Color}"/>
-            <SolidColorBrush x:Key="PaneMatchBackgroundBrush" Color="#24FFFFFF"/>
+            <SolidColorBrush x:Key="PaneMatchBackgroundBrush" Color="#26FFFFFF"/>
         </ResourceDictionary>
     </ResourceDictionary.ThemeDictionaries>
     <SolidColorBrush x:Key="TextControlBackground" Color="Transparent"/>

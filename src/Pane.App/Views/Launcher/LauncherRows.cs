@@ -11,8 +11,8 @@ using Windows.Foundation;
 namespace Pane.Views.Launcher;
 
 /// <summary>每一项在界面上是什么：决定排法、底部提示栏的说明和按键。</summary>
-/// <remarks>Menu：Ctrl+K / 右键之后就地列出的附加操作（050）。</remarks>
-public enum LauncherCell { Calc, App, Command, Action, File, More, Attachment, Menu }
+/// <remarks>Menu：Ctrl+K / 右键之后就地列出的附加操作（050）。Expand：折叠的板块里那一行「展开 N 项」（PANE-23），样式同「查看全部」。</remarks>
+public enum LauncherCell { Calc, App, Command, Action, File, More, Attachment, Menu, Expand }
 
 public sealed partial class LauncherRow : INotifyPropertyChanged
 {
@@ -49,6 +49,8 @@ public sealed partial class LauncherRow : INotifyPropertyChanged
     public FontFamily SubtitleFont => (Cell == LauncherCell.File || Item.Group == LauncherGroups.Terminal && Item.Id != "terminal:hint") && warning is null ? Mono : Pane.Hosting.GlassParameters.UiFont;   // 文件路径、终端命令用等宽
     static readonly FontFamily Mono = new("Cascadia Mono, Consolas, Microsoft YaHei UI");
     public string Glyph => Item.Icon.Glyph;
+    /// <summary>「查看全部」行尾的键帽是 Tab（进文件窗口）；折叠板块的「展开 N 项」是 Enter（PANE-23）。</summary>
+    public string MoreKey => Cell == LauncherCell.Expand ? "Enter" : "Tab";
     public string? Hotkey => Item.Hotkey;
     /// <summary>文件、文件夹行尾的类型标签（issue 82）：大写扩展名或「文件夹」。</summary>
     public string? TypeTag => Cell == LauncherCell.File && Item.Kind is LauncherItemKind.File or LauncherItemKind.Folder
@@ -135,13 +137,28 @@ public sealed partial class LauncherRow : INotifyPropertyChanged
 
 public enum LauncherSectionKind { List, Tiles, Calc }
 
-public sealed class LauncherSection
+public sealed partial class LauncherSection : INotifyPropertyChanged
 {
     public LauncherSection(string label, LauncherSectionKind kind, List<LauncherRow> rows) { Label = label; Kind = kind; Rows = rows; }
     public string Label { get; }
     public string? GroupId { get; init; }
     public LauncherSectionKind Kind { get; }
     public List<LauncherRow> Rows { get; }
+
+    // 可折叠的板块（PANE-23，issue 101）：组名右边一个小箭头，折叠的常显（向右），展开的悬停组名才出（向下）；点组名切换，只在这次打开期间有效
+    public bool Foldable { get; init; }
+    public bool Folded { get; init; }
+    public Action? ToggleFold { get; init; }
+    public string FoldGlyph => Folded ? "chev-r" : "chev-d";
+    public string? FoldTip => !Foldable ? null : Folded ? Pane.Localization.Strings.Launcher_UnfoldHint : Pane.Localization.Strings.Launcher_FoldHint;
+    public Visibility FoldVisibility => Foldable ? Visibility.Visible : Visibility.Collapsed;
+    bool hover;
+    public double FoldOpacity => Folded || hover ? 1 : 0;
+    public void OnHeaderEntered() { hover = true; Changed(nameof(FoldOpacity)); }
+    public void OnHeaderExited() { hover = false; Changed(nameof(FoldOpacity)); }
+    public void OnHeaderTapped() => ToggleFold?.Invoke();
+    public event PropertyChangedEventHandler? PropertyChanged;
+    void Changed(string name) => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
 }
 
 public sealed partial class LauncherSectionSelector : DataTemplateSelector
@@ -158,6 +175,6 @@ public sealed partial class LauncherRowSelector : DataTemplateSelector
 {
     public DataTemplate? Row { get; set; }
     public DataTemplate? More { get; set; }
-    protected override DataTemplate? SelectTemplateCore(object item) => item is LauncherRow { Cell: LauncherCell.More } ? More : Row;
+    protected override DataTemplate? SelectTemplateCore(object item) => item is LauncherRow { Cell: LauncherCell.More or LauncherCell.Expand } ? More : Row;
     protected override DataTemplate? SelectTemplateCore(object item, DependencyObject container) => SelectTemplateCore(item);
 }

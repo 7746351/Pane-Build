@@ -67,6 +67,19 @@ internal sealed partial class ClipboardHistory
         }
         NotifyChanged();
     }
+    internal static int ColorRgb(string text)
+    {
+        string value=text.Trim();int rgb;
+        if(value.StartsWith('#')){
+            string hex=value[1..];
+            if(hex.Length==3)hex=string.Concat(hex.Select(c=>new string(c,2)));
+            rgb=int.Parse(hex[^6..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
+        }else{
+            var parts=value[(value.IndexOf('(')+1)..^1].Split(',');
+            rgb=(int.Parse(parts[0])<<16)|(int.Parse(parts[1])<<8)|int.Parse(parts[2]);
+        }
+        return rgb;
+    }
     static ClipEntry PasteRepresentation(ClipEntry entry,ClipPasteAs kind)
     {
         string text;
@@ -80,15 +93,7 @@ internal sealed partial class ClipboardHistory
                 string imageFile=ClipboardImageFile.CopyForPaste(entry.ContentPath,entry.CopiedAt);
                 return entry with{Kind=ClipKind.Files,Files=[imageFile],Text=null};
             case ClipPasteAs.Hex or ClipPasteAs.Rgb when entry.Kind==ClipKind.Color:
-                string value=entry.Text!.Trim();int rgb;
-                if(value.StartsWith('#')){
-                    string hex=value[1..];
-                    if(hex.Length==3)hex=string.Concat(hex.Select(c=>new string(c,2)));
-                    rgb=int.Parse(hex[^6..],NumberStyles.HexNumber,CultureInfo.InvariantCulture);
-                }else{
-                    var parts=value[(value.IndexOf('(')+1)..^1].Split(',');
-                    rgb=(int.Parse(parts[0])<<16)|(int.Parse(parts[1])<<8)|int.Parse(parts[2]);
-                }
+                int rgb=ColorRgb(entry.Text!);
                 text=kind==ClipPasteAs.Hex?$"#{rgb:X6}":FormattableString.Invariant($"rgb({rgb>>16}, {(rgb>>8)&255}, {rgb&255})");break;
             default:throw new NotSupportedException();
         }

@@ -337,6 +337,8 @@ public sealed partial class SettingsView : UserControl, IPanelView
             rerender.Start();
             return;
         }
+        // 热键框正在录入：不换掉它，录完再重建（SettingsView.Controls.cs TrackRecording）
+        if (!resetScroll && recordingBox is { IsLoaded: true }) { renderAfterRecording = true; return; }
         double offset = Scroller.VerticalOffset;
         foreach (var item in navItems) NavColors(item, false);
         SectionTitle.Text = current.Name;

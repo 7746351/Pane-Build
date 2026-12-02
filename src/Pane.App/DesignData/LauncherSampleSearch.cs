@@ -17,6 +17,8 @@ public sealed class LauncherSampleSearch : ILauncherSearch, ILauncherItemActions
             // 安装的软件：全部附加操作（含卸载）；「从应用列表移除」只给便携程序（057），这里不给
             // 微信在演示的「最近使用」里，多一项「从最近使用中移除」
             LauncherItemKind.App when item.Title == "微信" => [LauncherItemAction.RunAsAdmin, LauncherItemAction.OpenLocation, LauncherItemAction.CopyPath, LauncherItemAction.Properties, LauncherItemAction.Uninstall, LauncherItemAction.RemoveFromRecent],
+            // 文件资源管理器演示「已有窗口」（PANE-32）：多一项「打开新窗口」
+            LauncherItemKind.App when item.Title == "文件资源管理器" => [LauncherItemAction.NewWindow, LauncherItemAction.RunAsAdmin, LauncherItemAction.OpenLocation, LauncherItemAction.CopyPath, LauncherItemAction.Properties],
             LauncherItemKind.App => [LauncherItemAction.RunAsAdmin, LauncherItemAction.OpenLocation, LauncherItemAction.CopyPath, LauncherItemAction.Properties],
             LauncherItemKind.File or LauncherItemKind.Folder => [LauncherItemAction.OpenLocation, LauncherItemAction.CopyPath, LauncherItemAction.Properties],
             _ => []
@@ -75,7 +77,10 @@ public sealed class LauncherSampleSearch : ILauncherSearch, ILauncherItemActions
         new("注销", "zhuxiao logoff sign out", "zx", "命令", "logout", Id: "command:logoff"),
         new("休眠", "xiumian hibernate", "xm", "命令", "moon"),
         new("打开剪贴板历史", "dakaijiantieban", "dkjtb", "Pane", "clipboard"),
+        new("最近文件", "zuijinwenjian recent files", "zjwj", "Pane", "history", Id: "recent-files"),   // PANE-30
     ];
+    // 首页「最近文件」（PANE-30）：演示 5 个，假装一共 12 个；界面按设置决定显示不显示
+    static readonly string[] RecentFileNames = ["报价单-2026Q4.xlsx", "需求与范围.md", "报价截图.png", "报价模板", "简历-2026.pdf"];
     // 系统设置和组件（037）：拼音里顺带放别名和英文名，演示「PATH」「环境变量」都能搜到
     static readonly Entry[] SystemSettings =
     [
@@ -105,7 +110,13 @@ public sealed class LauncherSampleSearch : ILauncherSearch, ILauncherItemActions
             foreach (var n in Recents) items.Add(Tile(Apps.First(a => a.Name == n), LauncherGroups.Recent));
             var pinned = PinnedApps?.Invoke() is { Count: > 0 } set ? set : Pinned;
             foreach (var n in pinned) if (Apps.FirstOrDefault(a => a.Name == n) is { } app) items.Add(Tile(app, LauncherGroups.Pinned));
-            return Task.FromResult(new LauncherResult(items, true));
+            foreach (var n in RecentFileNames)
+                if (Files.FirstOrDefault(f => f.Name == n) is { } f)
+                {
+                    var folder = f.Glyph == "folder";
+                    items.Add(new(f.Name, folder ? LauncherItemKind.Folder : LauncherItemKind.File, LauncherGroups.RecentFiles, f.Name, f.Sub, new(f.Glyph)));
+                }
+            return Task.FromResult(new LauncherResult(items, true, 12));
         }
         if (t.StartsWith('>'))
         {
@@ -132,17 +143,20 @@ public sealed class LauncherSampleSearch : ILauncherSearch, ILauncherItemActions
         int fileTotal = Files.Count(e => Match(e, q) is not null) * 4;   // 假数据：假装 Everything 还有更多
         Pick(Commands, LauncherItemKind.Command, LauncherGroups.Commands, 3);
         Pick(SystemSettings, LauncherItemKind.Command, LauncherGroups.Settings, 4);
-        // 最佳结果（121）：演示「以前选过」，同原型 launcher.html 的 MEMORY
+        // 首选项（PANE-22，原来的「最佳结果」）：演示「以前选过」，同原型 launcher.html 的 MEMORY。留在原来的组里，挪到这一组最前面，Id 写进 Preferred
+        string? preferred = null;
         if (DemoBest.TryGetValue(q, out var bestName) && items.FindIndex(i => i.Title == bestName) is >= 0 and var bi)
         {
-            var best = items[bi] with { Group = LauncherGroups.Best };
+            var best = items[bi];
             items.RemoveAt(bi);
-            items.Insert(0, best);
+            int first = items.FindIndex(i => i.Group == best.Group);
+            items.Insert(first < 0 ? items.Count : first, best);
+            preferred = best.Id;
         }
         items.Add(new("ai:translate", LauncherItemKind.Ai, LauncherGroups.Ai, $"翻译“{t}”", "用 AI 翻译", new("translate")));
         items.Add(new("ai:ask", LauncherItemKind.Ai, LauncherGroups.Ai, $"问 AI：“{t}”", "单轮回答，可以复制或粘贴", new("ai"), Hotkey: "Tab"));
         items.Add(new("web", LauncherItemKind.Web, LauncherGroups.Web, $"在网页中搜索“{t}”", "默认搜索引擎", new("search")));
-        return Task.FromResult(new LauncherResult(items, false, fileTotal));
+        return Task.FromResult(new LauncherResult(items, false, fileTotal, preferred));
 
         void Pick(Entry[] list, LauncherItemKind kind, string group, int limit)
         {

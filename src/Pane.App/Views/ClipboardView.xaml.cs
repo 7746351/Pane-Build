@@ -12,6 +12,7 @@ using Microsoft.UI.Xaml.Hosting;
 using Microsoft.UI.Xaml.Input;
 using Microsoft.UI.Xaml.Media;
 using Pane.Contracts;
+using Pane.Settings;
 using Pane.DesignData;
 using Pane.Hosting;
 using Pane.Views.Clipboard;
@@ -119,14 +120,39 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
 
     // ---------------- IPanelView ----------------
 
-    // 高度可拖动改（2026-11-23）：存在 ClipboardSettings.PanelHeight（0 = 默认 640）；宽度固定
-    const double DefaultHeight = 640, MinHeightDip = 360;
+    // 高度可拖动改（2026-11-23）：存在 ClipboardSettings.PanelHeight（0 = 默认 640）
+    // 剪贴板二期（PANE-24，2026-12-01）：宽度三档 320 / 372 / 456（设置 → 剪贴板 → 外观）；高度「随内容」时 PanelHeight 是上限，
+    // 打开时按内容定高度（最矮 MinFitHeight），开着时只长不缩（搜索、筛选让条目变少时不缩，免得面板跟着打字跳）
+    const double DefaultHeight = 640, MinHeightDip = 360, MinFitHeight = 300;
+    static ClipboardSettings Settings_ => ((App)Application.Current).Store.Current.Clipboard;
     static double StoredHeight()
     {
-        var h = ((App)Application.Current).Store.Current.Clipboard.PanelHeight;
+        var h = Settings_.PanelHeight;
         return h > 0 ? Math.Max(MinHeightDip, h) : DefaultHeight;
     }
-    public Size PreferredSize => new(372, StoredHeight());
+    internal static double PanelWidth => PanelWidthOf(Settings_.Width);
+    internal static double PanelWidthOf(ClipWidth w) => w switch { ClipWidth.Compact => 320, ClipWidth.Wide => 456, _ => 372 };
+    public Size PreferredSize => new(PanelWidth, StoredHeight());
+    double openHeight;
+    bool showing;
+    string? renderedText;
+
+    double ContentHeight()
+    {
+        if (Settings_.HeightMode != ClipHeightMode.Fit || !IsLoaded) return StoredHeight();
+        Root.Measure(new Size(PanelWidth, double.PositiveInfinity));
+        return Math.Clamp(Math.Ceiling(Root.DesiredSize.Height), MinFitHeight, StoredHeight());
+    }
+
+    // opening：打开时按内容定；开着时只在内容变多（超过现在的高度）时长高
+    void FitToContent(bool opening)
+    {
+        if (Settings_.HeightMode != ClipHeightMode.Fit) { if (opening) SizeRequested?.Invoke(this, PreferredSize); return; }
+        var h = ContentHeight();
+        if (!opening && h <= openHeight + 0.5) return;
+        openHeight = h;
+        SizeRequested?.Invoke(this, new Size(PanelWidth, h));
+    }
     public event EventHandler<Size>? SizeRequested;
     /// <summary>拖动上下边缘：新高度（DIP）和是不是上边缘（上边缘变高时面板下边不动）。宿主转给 GlassPanel.ResizeTo。</summary>
     public event EventHandler<(double Height, bool FromTop)>? HeightDragged;
@@ -137,9 +163,10 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
     public void OnShowing(PanelShowContext context)
     {
         visible = true;
+        showing = true;
         if (InMode) LeaveQuiet();
+        Root.Width = PanelWidth;   // 宽度三档（PANE-24）
         BuildChips();
-        SizeRequested?.Invoke(this, PreferredSize);
         ShowHints(false);
         if (IsLoaded) BuildFoot();
         if (((App)Application.Current).CurrentNotice() is { } notice) { Notice.Show(notice); ((App)Application.Current).NoticeShown(notice); }
@@ -154,10 +181,12 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
         // 设计预览：PANE_DESIGN_QUERY / PANE_DESIGN_FILTER 预先填入，不按键盘就能截图
         var preview = Environment.GetEnvironmentVariable("PANE_DESIGN_QUERY") ?? string.Empty;
         if (Environment.GetEnvironmentVariable("PANE_DESIGN_FILTER") is { } f && Filters.Any(x => x.key == f)) filter = f;
-        if (Input.Text != preview) Input.Text = preview; // TextChanged 会触发渲染
-        else Render(keepSelection: false);
-        // 输入框还没加载时设 Text 不触发 TextChanged（设计预览一启动就呼出），直接渲染
-        if (preview.Length > 0 && !Input.IsLoaded) Render(keepSelection: false);
+        // 打开时同步画好，才能按内容定打开高度（PANE-24）；稍后到的 TextChanged 发现这段文字已经画过就跳过
+        renderedText = null;
+        if (Input.Text != preview) { Input.Text = preview; renderedText = preview; }
+        Render(keepSelection: false);
+        showing = false;
+        FitToContent(opening: true);
     }
 
     public void OnShown()
@@ -189,6 +218,8 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
     {
         if (suppressText) return;
         if (mode == ClipMode.Tags) { RenderTags(0); return; }
+        // 打开时已经按这段文字同步画过（PANE-24），只跳过紧接着到的这一次
+        if (renderedText is { } done) { renderedText = null; if (mode == ClipMode.None && Input.Text == done) return; }
         if (mode == ClipMode.Menu) { LeaveMode(keepTyping: true); return; }   // 操作列表里打字：退回列表接着搜
         if (mode == ClipMode.Edit) return;
         Render(keepSelection: false);
@@ -252,6 +283,7 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
             : keepSelection || searching || line.Count == 0 ? 0
             : IndexOf(shown.Count);
         Select(Math.Min(index, Count - 1), scroll: keepSelection || index > 0);
+        if (visible && !showing) FitToContent(opening: false);   // 随内容（PANE-24）：开着时条目变多就长高，变少不缩
     }
 
     // 搜索框里的「#标签」（2026-11-23）、「@电脑名」（2026-11-24，Pane 云）：拆成标签、电脑条件（都按开头匹配）和普通关键词，可以连用
@@ -409,27 +441,39 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
         var shift = Down(VirtualKey.Shift);
         var alt = Down(VirtualKey.Menu);
 
+        var win = Down(VirtualKey.LeftWindows) || Down(VirtualKey.RightWindows);
+        var mods = (ctrl ? KeyModifiers.Ctrl : 0) | (alt ? KeyModifiers.Alt : 0) | (shift ? KeyModifiers.Shift : 0) | (win ? KeyModifiers.Win : 0);
+        // 可改的快捷键（PANE-24）先认设置里的组合；固定的键（↑↓、Enter、Esc、Alt+1～9、操作列表里的数字）再照原来
         PanelKeyPress? press =
-            alt && e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9 ? new(PanelKey.Quick, e.Key - VirtualKey.Number1 + 1) :
+            KeyBindings(Settings_).FirstOrDefault(b => b.Modifiers == mods && b.VirtualKey == (ushort)e.Key) is { VirtualKey: > 0 } bound ? new(bound.Key) :
+            alt && !ctrl && e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9 ? new(PanelKey.Quick, e.Key - VirtualKey.Number1 + 1) :
             // 操作列表里数字键直接执行（不带修饰键）
             mode == ClipMode.Menu && !ctrl && !alt && !shift && e.Key >= VirtualKey.Number1 && e.Key <= VirtualKey.Number9 ? new(PanelKey.Digit, e.Key - VirtualKey.Number1 + 1) :
             e.Key switch
             {
-                VirtualKey.Down => new(PanelKey.Down),
-                VirtualKey.Up => new(PanelKey.Up),
-                VirtualKey.Enter => new(shift ? PanelKey.ShiftEnter : PanelKey.Enter),
-                VirtualKey.P when ctrl && shift => new(PanelKey.PinPanel),
-                VirtualKey.P when ctrl => new(PanelKey.Pin),
-                VirtualKey.B when ctrl => new(PanelKey.Words),
-                VirtualKey.K when ctrl => new(PanelKey.More),
-                VirtualKey.T when ctrl => new(PanelKey.Tags),
-                VirtualKey.E when ctrl => new(PanelKey.Edit),
-                VirtualKey.Tab => new(PanelKey.Send),
+                VirtualKey.Down when !ctrl && !alt => new(PanelKey.Down),
+                VirtualKey.Up when !ctrl && !alt => new(PanelKey.Up),
+                VirtualKey.Enter when !ctrl && !alt => new(PanelKey.Enter),
                 VirtualKey.Escape => new(PanelKey.Escape),
                 _ => null,
             };
         if (press is { } p) { HandleKey(p); e.Handled = true; }
     }
+
+    // 面板快捷键（PANE-24）：设置里的操作 → PanelKey。激活方式下这里自己认；不激活方式下宿主把同一张表交给 IPanelKeyRouter.SetBindings
+    static readonly (string Action, PanelKey Key)[] KeyMap =
+    [
+        (ClipKeyActions.PlainPaste, PanelKey.ShiftEnter), (ClipKeyActions.More, PanelKey.More), (ClipKeyActions.Pin, PanelKey.Pin),
+        (ClipKeyActions.PinPanel, PanelKey.PinPanel), (ClipKeyActions.Tags, PanelKey.Tags), (ClipKeyActions.Edit, PanelKey.Edit),
+        (ClipKeyActions.Words, PanelKey.Words), (ClipKeyActions.Send, PanelKey.Send), (ClipKeyActions.Delete, PanelKey.Delete),
+        (ClipKeyActions.NextFilter, PanelKey.NextFilter), (ClipKeyActions.PrevFilter, PanelKey.PrevFilter), (ClipKeyActions.PinToScreen, PanelKey.PinToScreen),
+    ];
+
+    internal static IReadOnlyList<PanelKeyBinding> KeyBindings(ClipboardSettings c) =>
+        [.. KeyMap.Select(m => (m.Key, Hotkey: c.KeyFor(m.Action))).Where(x => x.Hotkey is not null).Select(x => new PanelKeyBinding(x.Key, x.Hotkey!.Modifiers, x.Hotkey.VirtualKey))];
+
+    /// <summary>操作列表、按键提示里写的组合键文字（跟着设置变）；没设时空串。</summary>
+    internal static string KeyText(string action) => Settings_.KeyFor(action) is { } h ? Controls.HotkeyBox.Text(h) : "";
 
     /// <summary>
     /// 一个按键动作。搜索框有焦点时来自 OnInputKeyDown；不激活方式（059）下由宿主把 IPanelKeyRouter 拦下的键转过来。
@@ -463,6 +507,9 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
             case PanelKey.Pin: if (SelectedRow is { } p) TogglePin(p); break;
             case PanelKey.Send: if (SelectedRow is { } t && ModuleGate.On(Contracts.ModuleIds.Launcher)) Send(t); break;
             case PanelKey.Words: if (SelectedRow is { } w && (w.CanSplit || w.CanRecognize)) Words(w); break;
+            case PanelKey.Delete: if (!InMode && SelectedRow is { } d) Delete(d); break;
+            case PanelKey.NextFilter or PanelKey.PrevFilter: StepFilter(press.Key == PanelKey.NextFilter ? 1 : -1); break;
+            case PanelKey.PinToScreen: if (!InMode && SelectedRow is { } ps) PinEntry(ps.Entry); break;
             case PanelKey.Escape:
                 if (Input.Text.Length > 0) Input.Text = string.Empty;
                 else CloseRequested?.Invoke(this, EventArgs.Empty);
@@ -509,6 +556,22 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
         Select(row.Index, scroll: false);
         OpenMenu();
         e.Handled = true;
+    }
+
+    /// <summary>贴到屏幕（PANE-24）：宿主读出这一条的内容（图片 / 文字）打开贴图。</summary>
+    public event EventHandler<ClipEntry>? PinToScreen;
+    // 贴出去之后面板收起（同粘贴）；钉住时不收
+    void PinEntry(ClipEntry entry) { PinToScreen?.Invoke(this, entry); if (!Pinned) CloseRequested?.Invoke(this, EventArgs.Empty); }
+
+    // 切换筛选（PANE-24，默认 Ctrl+Tab / Ctrl+Shift+Tab）：在「全部 / 文本 / 图片 / 文件 / 已固定 / 各标签」之间循环，跳过分隔
+    void StepFilter(int dir)
+    {
+        if (InMode) return;
+        var keys = chips.Where(c => c.Key != "sep").Select(c => c.Key).ToList();
+        if (keys.Count == 0) return;
+        int at = keys.IndexOf(filter);
+        filter = keys[((at < 0 ? 0 : at) + dir + keys.Count) % keys.Count];
+        Render(keepSelection: false);
     }
 
     void OnChipTapped(object sender, TappedRoutedEventArgs e)
@@ -671,14 +734,19 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
         else if (ForLauncher) compact = full = [(["↑", "↓"], Strings.Clipboard_Select), (["Enter"], Strings.Clipboard_FillLauncher), (["Esc"], Strings.Clipboard_BackToLauncher)];
         else
         {
+            // 可改的键（PANE-24）照设置写；清掉了快捷键的那一项不列
             var shift = SelectedRow?.Entry.Kind == ClipKind.Files ? Strings.Clipboard_PastePath : Strings.Clipboard_PlainText;
-            compact = [(["Enter"], Strings.Common_Paste), (["Shift", "+", "Enter"], shift), (["Alt", "+", "1~9"], Strings.Clipboard_QuickPaste),
-                (["Ctrl", "+", "K"], Strings.Launcher_MoreActions), .. send ? new[] { (new[] { "Tab" }, Strings.Clipboard_SendToLauncher) } : []];
-            full = [(["↑", "↓"], Strings.Clipboard_Select), .. compact, (["Ctrl", "+", "T"], Strings.Clipboard_Tags), (["Ctrl", "+", "E"], Strings.Common_Edit),
-                (["Ctrl", "+", "P"], Strings.Clipboard_Pin), .. words ? new[] { (new[] { "Ctrl", "+", "B" }, Strings.Words_Open) } : [],
-                (["Ctrl", "+", "Shift", "+", "P"], Strings.Clipboard_PinPanel)];
+            bool screen = ModuleGate.On(Contracts.ModuleIds.Screenshot);
+            static (string[], string)[] Opt(string action, string label, bool when = true) =>
+                when && Settings_.KeyFor(action) is { } h ? [([.. HotkeyBox.Names(h).SelectMany((n, i) => i == 0 ? new[] { n } : ["+", n])], label)] : [];
+            compact = [(["Enter"], Strings.Common_Paste), .. Opt(ClipKeyActions.PlainPaste, shift), (["Alt", "+", "1~9"], Strings.Clipboard_QuickPaste),
+                .. Opt(ClipKeyActions.More, Strings.Launcher_MoreActions), .. Opt(ClipKeyActions.Send, Strings.Clipboard_SendToLauncher, send)];
+            full = [(["↑", "↓"], Strings.Clipboard_Select), .. compact, .. Opt(ClipKeyActions.Tags, Strings.Clipboard_Tags), .. Opt(ClipKeyActions.Edit, Strings.Common_Edit),
+                .. Opt(ClipKeyActions.Pin, Strings.Clipboard_Pin), .. Opt(ClipKeyActions.Words, Strings.Words_Open, words),
+                .. Opt(ClipKeyActions.PinPanel, Strings.Clipboard_PinPanel), .. Opt(ClipKeyActions.Delete, Strings.Common_Delete),
+                .. Opt(ClipKeyActions.NextFilter, Strings.Clipboard_NextFilter), .. Opt(ClipKeyActions.PinToScreen, Strings.Clipboard_PinToScreen, screen)];
         }
-        var key = string.Join("|", compact.Select(c => c.label)) + "/" + string.Join("|", full.Select(c => c.label)) + "/" + hints;
+        var key = string.Join("|", compact.Select(c => string.Concat(c.keys) + c.label)) + "/" + string.Join("|", full.Select(c => string.Concat(c.keys) + c.label)) + "/" + hints;
         if (key == footKey) return;
         footKey = key;
         KeyHints.Fill(Foot, compact, HintLabelProto, KbdProto);
@@ -712,8 +780,8 @@ public sealed partial class ClipboardView : UserControl, IPanelView, IClipRowAct
                 var d = dy / (XamlRoot?.RasterizationScale ?? 1);
                 HeightDragged?.Invoke(this, (grip.FromTop ? dragStart - d : dragStart + d, grip.FromTop));
             };
-            grip.Completed += (_, _) => SaveHeight(Math.Round(ActualHeight));
-            grip.Reset += (_, _) => { SaveHeight(0); SizeRequested?.Invoke(this, new Size(372, DefaultHeight)); };
+            grip.Completed += (_, _) => { openHeight = ActualHeight; SaveHeight(Math.Round(ActualHeight)); };   // 随内容时拖出来的是上限
+            grip.Reset += (_, _) => { SaveHeight(0); openHeight = DefaultHeight; SizeRequested?.Invoke(this, new Size(PanelWidth, DefaultHeight)); };
         }
     }
 

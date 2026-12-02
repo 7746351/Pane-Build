@@ -222,7 +222,7 @@ public sealed partial class SettingsView
                     int at = i;
                     var k = at < chords.Count ? chords[at] : default;
                     var box = new HotkeyBox(new Settings.Hotkey((KeyModifiers)(int)k.Modifiers, k.VirtualKey), SmallProto, KbdProto, FillProto.Background, FillProto.BorderBrush, Accent()) { AllowBareKeys = true };
-                    box.RecordingChanged += (_, on) => app.SetHotkeysSuspended(on);
+                    TrackRecording(box);
                     box.Changed += (_, v) =>
                     {
                         var next = new G.KeyChord((G.KeyModifiers)(int)v.Modifiers, v.VirtualKey);
@@ -256,7 +256,6 @@ public sealed partial class SettingsView
             {
                 var box = Field(Strings.Settings_Gestures_OpenPlaceholder, 300);
                 box.Text = o.Target;
-                box.TextChanged += (_, _) => d.Command = new G.OpenCommand(box.Text.Trim());
                 var row = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 8 };
                 row.Children.Add(Wrap(box));
                 row.Children.Add(Button(Strings.Common_ChooseFile, "folder", async () =>
@@ -264,9 +263,25 @@ public sealed partial class SettingsView
                     string? path;
                     try { path = await FolderPicker.PickFileAsync(SettingsWindow, null); }   // 原生选择框（146）
                     catch (Exception e) { app.ReportFailure(Strings.Common_ChooseFile, e); return; }
-                    if (path != null) { d.Command = new G.OpenCommand(path); if (d.Name.Length == 0) d.Name = "打开 " + Path.GetFileNameWithoutExtension(path); Render(); } // 不翻译：用户数据
+                    if (path != null) { d.Command = (G.OpenCommand)d.Command with { Target = path }; if (d.Name.Length == 0) d.Name = "打开 " + Path.GetFileNameWithoutExtension(path); Render(); } // 不翻译：用户数据
                 }));
-                return row;
+                // 优先切换到已打开的窗口（PANE-32，issue 106）：只在目标是程序时出现（默认开），打字改目标时跟着出现 / 消失，不整页重建
+                var stack = new StackPanel { Spacing = 8 };
+                stack.Children.Add(row);
+                var option = new StackPanel { Spacing = 2 };
+                var line = new StackPanel { Orientation = Orientation.Horizontal, Spacing = 10 };
+                line.Children.Add(Switch(o.SwitchToWindow, x => d.Command = (G.OpenCommand)d.Command with { SwitchToWindow = x }));
+                line.Children.Add(Text(Strings.Settings_Gestures_SwitchToWindow, DescProto));
+                option.Children.Add(line);
+                option.Children.Add(Text(Strings.Settings_Gestures_SwitchToWindowDescription, DescProto));
+                option.Visibility = IsProgramTarget(o.Target) ? Visibility.Visible : Visibility.Collapsed;
+                stack.Children.Add(option);
+                box.TextChanged += (_, _) =>
+                {
+                    d.Command = (G.OpenCommand)d.Command with { Target = box.Text.Trim() };
+                    option.Visibility = IsProgramTarget(box.Text.Trim()) ? Visibility.Visible : Visibility.Collapsed;
+                };
+                return stack;
             }
             case G.RunCommand r:
             {
@@ -302,6 +317,16 @@ public sealed partial class SettingsView
             }
         }
         return null;
+    }
+
+    // 「打开」的目标是不是程序（PANE-32）：.exe、快捷方式（.lnk，可能指向程序，由服务解析后再判断）、商店应用（shell:AppsFolder\…）。
+    // 只决定开关出不出现；文件、网址上开关不起作用
+    static bool IsProgramTarget(string target)
+    {
+        var t = target.Trim().Trim('"');
+        if (t.StartsWith("shell:AppsFolder\\", StringComparison.OrdinalIgnoreCase)) return true;
+        if (t.Contains("://", StringComparison.Ordinal)) return false;
+        return Path.GetExtension(t).ToLowerInvariant() is ".exe" or ".lnk" or ".appref-ms";
     }
 
     void SaveDraft(GestureDraft d)

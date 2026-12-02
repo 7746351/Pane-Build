@@ -10,7 +10,7 @@ internal sealed partial class SyncService
         category == "settings" && options.Settings || category == "usage" && options.Usage || categories.TryGetValue(category,out var handler) && handler.Enabled(options);
 
     // 先记下实际改动与时间，再发送请求。网络失败后沿用同一份待提交内容。
-    void Capture(SyncJournal j, byte[] key, string device, SyncOptions options)
+    void Capture(SyncJournal j, byte[] key, string device, SyncOptions options, HashSet<string>? replaceCloud = null)
     {
         foreach(var category in categories.Values) if (category.Enabled(options)) category.Capture(j,key,device);
         if (options.Settings)
@@ -34,6 +34,8 @@ internal sealed partial class SyncService
                 var id = SyncCrypto.Id(key,"settings",path);
                 var previous = j.Records.GetValueOrDefault(id);
                 if (previous?.Unknown != null) continue;
+                // 从未覆盖的默认项只作接收基线。重置已有记录或明确要求覆盖云端时才发送默认值。
+                if (previous == null && SyncData.InheritedField(path, settings) && replaceCloud?.Contains(id) != true) continue;
                 if (unchanged && (long?)previous?.Body?["at"] >= restoredAt) continue;
                 var rec = Local(j,id,"settings",device);
                 rec.Body!["k"] = path;
@@ -139,7 +141,7 @@ internal sealed partial class SyncService
                 string id = SyncCrypto.Id(key,"settings",path);
                 if (!seen.Contains(id) && j.Records.GetValueOrDefault(id)?.Body == null) j.Settings.Remove(path);
             }
-        Capture(j,key,device,options);
+        Capture(j,key,device,options, mode == SyncMergeChoice.UseLocal ? seen : null);
         if (NotesEnabled(options))
             foreach (var (id, r) in j.Records.ToArray())
             {

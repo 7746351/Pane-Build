@@ -28,10 +28,7 @@ internal sealed partial class LauncherSearch:IAppLauncher,ILauncherItemActions,I
         var app = FindHotkeyApp(appId) ?? throw new LauncherActionException(Pane.Localization.Strings.SuperPanel_AppMissing);
         return ExecuteCoreAsync(ApplicationSource.Item(app, LauncherGroups.Applications), null, cancellationToken);
     }
-    internal Task PressHotkeyAsync(IndexedApp app, Func<IndexedApp,Func<Task>,Task>? switchOrLaunch = null){
-        if(!app.Packaged && string.IsNullOrEmpty(app.Target))app=app with{Target=IndexedTarget(app)?.Path};
-        return (switchOrLaunch ?? AppHotkeyWindows.OpenAsync)(app,()=>ExecuteCoreAsync(ApplicationSource.Item(app,LauncherGroups.Applications),null,lifetime.Token));
-    }
+    internal Func<IFileSearch?> RecentFileProvider { get; set; } = () => null;
     internal Func<INoteStore?> NoteProvider { get; set; } = () => null;
     internal Func<IPowerTimer?> PowerTimerProvider { get; set; } = () => null;
     readonly TerminalService terminal;
@@ -56,16 +53,17 @@ internal sealed partial class LauncherSearch:IAppLauncher,ILauncherItemActions,I
     // 保留宿主已有接线；Shell 枚举只在子进程中调用。
     public LauncherSearch(SettingsStore store,WindowsAppCatalog catalog,ILauncherFiles files,ILauncherExecutor executor,IOpenTargets openTargets,Func<bool> screenshotEnabled)
         :this(store,new ProcessLauncherIndex(store.DirectoryPath),files,executor,openTargets:openTargets,screenshotEnabled:screenshotEnabled) { }
-    public LauncherSearch(SettingsStore store,ILauncherIndex index,ILauncherFiles files,ILauncherExecutor executor,ILauncherEnvironment? environment=null,ILaunchProcess? process=null,TerminalPrograms? programs=null,LauncherActionPlatform? actionPlatform=null,IOpenTargets? openTargets=null,Func<bool>? screenshotEnabled=null)
+    public LauncherSearch(SettingsStore store,ILauncherIndex index,ILauncherFiles files,ILauncherExecutor executor,ILauncherEnvironment? environment=null,ILaunchProcess? process=null,TerminalPrograms? programs=null,LauncherActionPlatform? actionPlatform=null,IOpenTargets? openTargets=null,Func<bool>? screenshotEnabled=null,Pane.Gestures.AppWindows? appWindows=null)
     {
         var started=System.Diagnostics.Stopwatch.StartNew();
         this.store=store;this.index=index;this.executor=executor;lastFavorites=store.Current.Launcher.Favorites.ToArray();lastPortable=store.Current.Launcher.Portable.ToArray();
+        this.appWindows=appWindows??new(store.DirectoryPath);
         environment??=new LauncherEnvironment();process??=new LaunchProcess();
         terminal=new(store,environment,process,programs);
         WebSearchHistory=new(store); SearchMemory=new(store.DirectoryPath, q => LearningQuery(q,store.Current.Launcher));
         portablePlatform=actionPlatform??new WindowsLauncherActionPlatform();
         actions=new(portablePlatform,executor,process);
-        sources=[new DirectSource(openTargets ?? new OpenTargetService(executor)),new PowerTimerSource(() => PowerTimerProvider()),new SystemSettingsSource(executor,process,environment,RecordUse),new ExtraCommandSource(executor,environment),new CalculationSource(executor),new ApplicationSource(executor,RecordUse),new FavoriteSource(executor),new FileSource(files,executor),new NoteSource(() => NoteProvider()),new CommandSource(executor, () => NoteProvider() != null, screenshotEnabled),new WebSource(executor)];
+        sources=[new DirectSource(openTargets ?? new OpenTargetService(executor)),new PowerTimerSource(() => PowerTimerProvider()),new SystemSettingsSource(executor,process,environment,RecordUse),new ExtraCommandSource(executor,environment),new CalculationSource(executor),new ApplicationSource(executor,RecordUse),new FavoriteSource(executor),new FileSource(files,executor,() => RecentFileProvider()),new NoteSource(() => NoteProvider()),new CommandSource(executor, () => NoteProvider() != null, screenshotEnabled),new WebSource(executor)];
         store.LocalUsageReplaced += ReloadUsage;
         try{ReloadUsage();}
         catch(Exception e) when(e is IOException or JsonException or UnauthorizedAccessException){IndexError="usage:"+e.GetType().Name;}
@@ -165,38 +163,49 @@ internal sealed partial class LauncherSearch:IAppLauncher,ILauncherItemActions,I
         var batch = new SelectionBatch(LearningQuery(query,store.Current.Launcher));
         currentBatch = batch;
         if(query.StartsWith('>'))return terminal.Search(query);RefreshIndex();var context=Context(query);
-        var selected=sources.Where(s=>s is not WebSource).OrderBy(s=>s.Order).ToArray();
+        var selected=sources.Where(s=>s is not WebSource && (context.Query.Length == 0 || SectionVisible(s, context.Settings))).OrderBy(s=>s.Order).ToArray();
         var pending=selected.Select(s=>Task.Run(()=>SearchSource(s,s is DirectSource && query != context.Query ? context with { Query = query } : context,cancellationToken),cancellationToken)).ToArray();
-        IReadOnlyList<LauncherItem>[]? local = null;
         if (partial != null)
         {
-            local = await Task.WhenAll(pending.Where((_, i) => selected[i] is not FileSource)).ConfigureAwait(false);
+            var local = await Task.WhenAll(pending.Where((_, i) => selected[i] is not FileSource)).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
             if (pending.Any(t => !t.IsCompleted))
             {
-                partial(await Result(local, context, batch, false, cancellationToken).ConfigureAwait(false));
-                local = null;
+                var first = await Result(local, context, batch, cancellationToken).ConfigureAwait(false);
+                // 路径/模糊命中的文件可能只能由文件来源确认。此时等待最终结果，避免先选中另一项。
+                if (first.Preferred != null || batch.RankedIds?.FirstOrDefault() is not {} id ||
+                    !id.StartsWith("file:", StringComparison.Ordinal) || batch.FileCheck != null)
+                    partial(first);
             }
         }
         var groups = await Task.WhenAll(pending).ConfigureAwait(false);
         cancellationToken.ThrowIfCancellationRequested();
-        var result = Result(groups, context, batch, true, cancellationToken);
-        if (local != null && !result.IsCompleted)
-            partial!(await Result(local, context, batch, false, cancellationToken).ConfigureAwait(false));
-        return await result.ConfigureAwait(false);
+        return await Result(groups, context, batch, cancellationToken).ConfigureAwait(false);
     }
-    async Task<LauncherResult> Result(IReadOnlyList<LauncherItem>[] groups, SourceContext context, SelectionBatch batch, bool final, CancellationToken token)
+    static bool SectionVisible(ILauncherSource source, LauncherSettings settings)
+    {
+        string? section = source.Group switch
+        {
+            LauncherGroups.Commands => LauncherSectionKeys.Applications,
+            LauncherGroups.Favorites => LauncherSectionKeys.Files,
+            LauncherGroups.Calculation or LauncherGroups.Applications or LauncherGroups.Files
+                or LauncherGroups.Notes or LauncherGroups.Settings => source.Group,
+            _ => null
+        };
+        return section == null || settings.SectionMode(section) != LauncherSectionMode.Hidden;
+    }
+    async Task<LauncherResult> Result(IReadOnlyList<LauncherItem>[] groups, SourceContext context, SelectionBatch batch, CancellationToken token)
     {
         var rows=groups.SelectMany(g=>g).Where(item=>store.Current.Clipboard.Enabled||item.Id!="command:clipboard").ToArray();
         bool dark=Pane.Services.Icons.IconTheme.IsDark(store.Current.General.Theme);
         var apps=context.Snapshot.Apps.ToDictionary(a=>a.Id);
         if(context.Snapshot.IconSettingsKey==lastIcons)
             for(int i=0;i<rows.Length;i++)if(apps.TryGetValue(rows[i].Id,out var app)){var path=dark?app.DarkIcon:app.LightIcon;if(path!=null&&File.Exists(path))rows[i]=rows[i] with{Icon=new("app",path)};}
-        rows=await ApplyLearningAsync(rows,batch,context,final,token).ConfigureAwait(false);
-        return new(rows,context.Query.Length==0,groups.OfType<LauncherFileRows>().FirstOrDefault()?.Total??0);
+        var learned=await ApplyLearningAsync(rows,batch,context,token).ConfigureAwait(false);
+        return new(learned.Rows,context.Query.Length==0,groups.OfType<LauncherFileRows>().FirstOrDefault()?.Total??0,learned.Preferred);
     }
     static async Task<IReadOnlyList<LauncherItem>> SearchSource(ILauncherSource source,SourceContext context,CancellationToken token){
-        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(source.Timeout);
+        using var timeout=CancellationTokenSource.CreateLinkedTokenSource(token);timeout.CancelAfter(source.Timeout(context));
         try{return await source.SearchAsync(context,timeout.Token).WaitAsync(timeout.Token).ConfigureAwait(false);}
         catch(OperationCanceledException) when(!token.IsCancellationRequested){return [];}
         catch(Exception) when(!token.IsCancellationRequested){return [];}
@@ -205,22 +214,29 @@ internal sealed partial class LauncherSearch:IAppLauncher,ILauncherItemActions,I
     internal static string BuildUrl(SearchEngine engine,string text)=>engine.UrlTemplate.Replace("{query}",Uri.EscapeDataString(text),StringComparison.Ordinal);
     public Task ExecuteAsync(LauncherItem item,CancellationToken cancellationToken) =>
         ExecuteCoreAsync(item, SelectionQuery(item), cancellationToken);
-    async Task ExecuteCoreAsync(LauncherItem item,string? query,CancellationToken cancellationToken)
+    async Task ExecuteCoreAsync(LauncherItem item,string? query,CancellationToken cancellationToken,bool allowSwitch=true)
     {
+        cancellationToken.ThrowIfCancellationRequested();
+        if (allowSwitch && item.Kind == LauncherItemKind.App && store.Current.Launcher.SwitchToOpenWindow &&
+            ActionApp(item) is {} app && await Task.Run(() => SwitchToApp(app, cancellationToken), cancellationToken).ConfigureAwait(false))
+        {
+            RecordUse(item.Id);
+            RecordSelection(query,item);
+            return;
+        }
         if (item.Kind == LauncherItemKind.App && store.Current.Launcher.AdminApps.Contains(item.Id))
         {
             await RunCoreAsync(item, LauncherItemAction.RunAsAdmin, query, cancellationToken).ConfigureAwait(false);
             return;
         }
-        cancellationToken.ThrowIfCancellationRequested();
-        if (item.Id is "rename" or "screenshot") { RecordSelection(query,item); return; }
+        if (item.Id is "rename" or "screenshot" or "delay-screenshot" or "recent-files" or "record-screen") { RecordSelection(query,item); return; }
         if(item.Id=="power:panel")return;if(TerminalService.Owns(item)){await terminal.ExecuteAsync(item,false,cancellationToken);return;}var source=sources.FirstOrDefault(s=>s.Owns(item))??throw new NotSupportedException(item.Id);
         await source.ExecuteAsync(item,Context(""),cancellationToken).ConfigureAwait(false);
         RecordSelection(query,item);
         if(item.Kind==LauncherItemKind.Web&&item.Id.StartsWith("web:",StringComparison.Ordinal))WebSearchHistory.RecordUrl(store.Current.Launcher.SearchEngines,item.Id[4..]);
         if(item.Kind==LauncherItemKind.File&&item.Id.StartsWith("file:",StringComparison.Ordinal))await RememberOpenedAsync(item.Id[5..]).ConfigureAwait(false);
     }
-    public Task ExecuteElevatedAsync(LauncherItem item,CancellationToken token)=>TerminalService.Owns(item)?terminal.ExecuteAsync(item,true,token):item.Kind==LauncherItemKind.App?ExecuteAppElevatedAsync(item,SelectionQuery(item),token):ExecuteAsync(item,token);
+    public Task ExecuteElevatedAsync(LauncherItem item,CancellationToken token)=>TerminalService.Owns(item)?terminal.ExecuteAsync(item,true,token):item.Kind==LauncherItemKind.App?RunCoreAsync(item,LauncherItemAction.RunAsAdmin,SelectionQuery(item),token,openIfElevationUnavailable:true):ExecuteAsync(item,token);
     readonly SemaphoreSlim usageWriter=new(1,1);
     void RecordUseCore(string id){var use=uses.GetValueOrDefault(id);uses[id]=new(Math.Min((use?.Count??0),int.MaxValue-1)+1,DateTimeOffset.UtcNow);}
     void RecordUse(string id){lock(sync)RecordUseCore(id);SaveUsage();}

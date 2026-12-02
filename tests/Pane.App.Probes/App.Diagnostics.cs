@@ -65,6 +65,7 @@ public sealed partial class App
         finally{WakeFrames();}
     }
     bool DiagnosticCommand(){
+        if(Take("recent-drag-probe",out _)){_ = RecentDragProbe();return true;}
         if(Take("panelkeys-probe",out _)){_ = PanelKeysProbe();return true;}
         if(Take("panelkeys-end",out _)){PanelKeys?.End();File.WriteAllText(output+".panelkeys-end-result",$"panelkeys={(Pane.Services.PanelKeyRouter.HookInstalled?1:0)}");return true;}
         if(Take("panelkeys-begin",out _)){bool ok=PanelKeys?.Begin(panels["clipboard"].Input,true)==true;File.WriteAllText(output+".panelkeys-begin-result",$"begin={ok};panelkeys={(Pane.Services.PanelKeyRouter.HookInstalled?1:0)}");return true;}

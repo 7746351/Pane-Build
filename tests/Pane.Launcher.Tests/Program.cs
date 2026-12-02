@@ -18,17 +18,22 @@ static partial class Program
     }
     static async Task Run(string[] args)
     {
+        if(args.Contains("--180")){await SwitchWindow180Tests();return;}
         if(args.Contains("--148")){await SuperPanel148Tests();return;}
+        if(args.Contains("--178")){await RecentFiles178Tests();Console.WriteLine($"PASS 178 assertions={checks}");return;}
         if(args.Contains("--146")){await AdminApps146Tests();return;}
         if(args.Contains("--141")){await OpenTargets141Tests();return;}
         if(args.Contains("--123")){await Memo123Tests();return;}
         if(args.Contains("--122")){await AppHotkeyTests();return;}
 #if PANE_HIDDEN_DESKTOP
+        if(args.FirstOrDefault()=="--180-hidden"){await HiddenSwitchWindow180(args[1]);return;}
         if(args.FirstOrDefault()=="--122-hidden"){await HiddenAppHotkeyTest(args[1]);return;}
 #endif
         if(args.Contains("--125")){await RankingTests125();return;}
         if(args.Contains("--125-perf")){await RankingPerf125();return;}
-        if(args.Contains("--121")){await SearchLearning121Tests();return;}
+        if(args.Contains("--173")){await Launcher173Tests();return;}
+        if(args.Contains("--171")){await ScreenshotCommandTests();Console.WriteLine($"PASS 171 assertions={checks}");return;}
+        if(args.Contains("--151")||args.Contains("--121")){await SearchLearning121Tests();return;}
         if(args.Contains("--120")){await FolderListing120Tests();return;}
         if(args.Contains("--104-broad")){await BroadQuery(args.Contains("--files-only"));return;}
         if(args.Contains("--101-real")){await TerminalProbe101();return;}
@@ -67,7 +72,7 @@ static partial class Program
             File.WriteAllText(Path.Combine(directory,"settings.json"),old);
         }
         store.Load();var l=store.Current.Launcher;
-        Check(corrupt==0&&l.HideOnBlur&&l.KeepInput==KeepInputMode.OneMinute&&l.AutoAttachSeconds==3&&l.FileResultCount==8&&l.Favorites.Length==0&&l.PinnedApps.Length==0&&l.SearchEngines.Length==5&&l.SearchEngines[1].Keyword=="g"&&l.DefaultEngine=="bing","old settings defaults without recovery");
+        Check(corrupt==0&&l.SwitchToOpenWindow&&l.HideOnBlur&&l.KeepInput==KeepInputMode.OneMinute&&l.AutoAttachSeconds==3&&l.FileResultCount==8&&l.Favorites.Length==0&&l.PinnedApps.Length==0&&l.SearchEngines.Length==5&&l.SearchEngines[1].Keyword=="g"&&l.DefaultEngine=="bing","old settings defaults without recovery");
         // issue 8：存过的搜索站点和旧默认（4 个）完全一样 → 补上 Google；改过的不动
         SearchEngine[] oldDefault=[new("必应","bing","https://www.bing.com/search?q={query}"),new("百度","bd","https://www.baidu.com/s?wd={query}"),new("GitHub","gh","https://github.com/search?q={query}"),new("哔哩哔哩","b","https://search.bilibili.com/all?keyword={query}")];
         Check((l with{SearchEngines=oldDefault}).SearchEngines.Length==5&&(l with{SearchEngines=oldDefault[..3]}).SearchEngines.Length==3,"old default engines gain Google, custom lists kept");
@@ -117,6 +122,8 @@ static partial class Program
         await Aliases078Tests();
         await Recent090Tests();
         await DirectHidden098Tests();
+        await SwitchWindow180Tests();
+        await RecentFiles178Tests();
         Console.WriteLine($"PASS launcher assertions={checks};realExecutions=0;clipboardWrites=0;browserLaunches=0");
     }
     static async Task Probe()

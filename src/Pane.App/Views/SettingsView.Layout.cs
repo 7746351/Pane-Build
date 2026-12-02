@@ -109,7 +109,10 @@ public sealed partial class SettingsView
         {
             host.SizeChanged -= Resized;
             if (follow > 0) { Microsoft.UI.Xaml.Media.CompositionTarget.Rendering -= Follow; Follow(null, EventArgs.Empty); }
-            if (open) { host.ClearValue(HeightProperty); host.Clip = null; list.Opacity = 1; }
+            // 展开：先 Stop 再清高度（issue 102）。关键帧动画默认 HoldEnd，播完后动画层一直压着本地值，
+            // 只 ClearValue 清不掉，容器高度被锁在展开那一刻量到的高度；里面后长出来的内容（「添加应用」边输入边出候选）就被裁掉。
+            // 收起不 Stop：done 会整页重建，停在 0 高正好不闪回。
+            if (open) { board.Stop(); host.ClearValue(HeightProperty); host.Clip = null; list.Opacity = 1; }
             done?.Invoke();
         };
         board.Begin();

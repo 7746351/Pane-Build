@@ -1,3 +1,4 @@
+#define NOMINMAX
 #include <windows.h>
 #include <d3d11.h>
 #include <roapi.h>
@@ -7,9 +8,19 @@
 #include <winrt/Windows.Graphics.DirectX.Direct3D11.h>
 #include <winrt/Windows.Foundation.h>
 #include <UIAutomation.h>
+#include <d2d1.h>
+#include <dwrite.h>
+#include <wincodec.h>
+#include <cmath>
+#pragma comment(lib,"d2d1.lib")
+#pragma comment(lib,"dwrite.lib")
+#pragma comment(lib,"windowscodecs.lib")
 #include <chrono>
 #include <algorithm>
 #include "ScreenshotBackend.h"
+#include "LivePinChrome.h"
+#include "ScreenshotLongShot.h"
+#include "ScreenshotLongShotFrame.h"
 
 extern "C" __declspec(dllimport) LONG NTAPI RtlGetVersion(OSVERSIONINFOW*);
 #pragma comment(lib,"ntdll.lib")
@@ -20,6 +31,61 @@ using namespace winrt::Windows::Graphics::Capture;
 using namespace winrt::Windows::Graphics::DirectX;
 using namespace winrt::Windows::Graphics::DirectX::Direct3D11;
 using namespace std::chrono_literals;
+
+#include "ScreenshotRecordEncoder.h"
+#include "ScreenshotRecordCapture.h"
+#include "ScreenshotRecordOverlay.h"
+
+// 仅渲染字形遮罩。DirectWrite 按系统字体回落，整个选区无需往返图形设备。
+extern "C" __declspec(dllexport) HRESULT PaneScreenshotGlyphs(const wchar_t* text, float size, int maxWidth,
+        BYTE** mask, int* width, int* height) noexcept {
+    if (!text || !mask || !width || !height || !(size>0) || maxWidth<1) return E_INVALIDARG;
+    *mask=nullptr;
+    try {
+        com_ptr<IDWriteFactory> write;
+        check_hresult(DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED,__uuidof(IDWriteFactory),
+            reinterpret_cast<IUnknown**>(write.put())));
+        com_ptr<IDWriteTextFormat> format;
+        check_hresult(write->CreateTextFormat(L"Segoe UI Variable",nullptr,DWRITE_FONT_WEIGHT_SEMI_BOLD,
+            DWRITE_FONT_STYLE_NORMAL,DWRITE_FONT_STRETCH_NORMAL,size,L"zh-CN",format.put()));
+        check_hresult(format->SetWordWrapping(DWRITE_WORD_WRAPPING_NO_WRAP));
+        com_ptr<IDWriteTextLayout> layout;
+        check_hresult(write->CreateTextLayout(text,static_cast<UINT32>(wcslen(text)),format.get(),
+            static_cast<float>(maxWidth),size*3,layout.put()));
+        DWRITE_TEXT_METRICS metrics{};
+        check_hresult(layout->GetMetrics(&metrics));
+        *width=std::clamp(static_cast<int>(ceil(metrics.width))+2,1,maxWidth);
+        *height=std::max(1,static_cast<int>(ceil(metrics.height))+2);
+        com_ptr<IWICImagingFactory> wic;
+        check_hresult(CoCreateInstance(CLSID_WICImagingFactory,nullptr,CLSCTX_INPROC_SERVER,IID_PPV_ARGS(wic.put())));
+        com_ptr<IWICBitmap> bitmap;
+        check_hresult(wic->CreateBitmap(*width,*height,GUID_WICPixelFormat32bppPBGRA,WICBitmapCacheOnLoad,bitmap.put()));
+        com_ptr<ID2D1Factory> factory;
+        check_hresult(D2D1CreateFactory(D2D1_FACTORY_TYPE_SINGLE_THREADED,factory.put()));
+        com_ptr<ID2D1RenderTarget> target;
+        auto properties=D2D1::RenderTargetProperties(D2D1_RENDER_TARGET_TYPE_SOFTWARE,
+            D2D1::PixelFormat(DXGI_FORMAT_B8G8R8A8_UNORM,D2D1_ALPHA_MODE_PREMULTIPLIED),96,96);
+        check_hresult(factory->CreateWicBitmapRenderTarget(bitmap.get(),properties,target.put()));
+        com_ptr<ID2D1SolidColorBrush> brush;
+        check_hresult(target->CreateSolidColorBrush(D2D1::ColorF(D2D1::ColorF::White),brush.put()));
+        target->SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
+        target->BeginDraw();
+        target->Clear(D2D1::ColorF(0,0.0f));
+        target->DrawTextLayout(D2D1::Point2F(1,1),layout.get(),brush.get());
+        check_hresult(target->EndDraw());
+        com_ptr<IWICBitmapLock> lock;
+        WICRect rect{0,0,*width,*height};
+        check_hresult(bitmap->Lock(&rect,WICBitmapLockRead,lock.put()));
+        UINT stride,length; BYTE* data;
+        check_hresult(lock->GetStride(&stride));
+        check_hresult(lock->GetDataPointer(&length,&data));
+        *mask=static_cast<BYTE*>(CoTaskMemAlloc(size_t(*width)*(*height)));
+        if (!*mask) return E_OUTOFMEMORY;
+        for (int y=0;y<*height;y++)
+            for (int x=0;x<*width;x++) (*mask)[y*(*width)+x]=data[y*stride+x*4+3];
+        return S_OK;
+    } catch (...) { return to_hresult(); }
+}
 
 static bool capture(HMONITOR monitor, int width, int height, BYTE* pixels) {
     auto item = get_activation_factory<GraphicsCaptureItem, IGraphicsCaptureItemInterop>();

@@ -3,6 +3,8 @@
   托盘菜单（设计负责人，2026-10-30）。照原型 prototype/tray.html：宽 264、内边距 6、每项高 34。
   内容固定，按状态显隐：有更新已下载时最上面「新版本 x 已下载好 / 重启并更新」，然后打开启动器、打开剪贴板、截图（右边显示热键；截图 2026-11-27 加，截图能力运行时才有）、设置，
   分隔，暂停手势（开关：打开时图标换成勾），分隔，退出 Pane。
+  2026-12-02（PANE-26 / 28）：截图下面加「延时截图」；有贴图或有可恢复的贴图时加「贴图」段（隐藏 / 显示全部贴图「N 张」、分组色点行、
+  取消全部穿透、恢复关闭的贴图、关闭全部贴图），前后各一条分隔线。分组色点点一下显示 / 隐藏这一组，菜单不收起。
   位置由宿主按右键那一刻的鼠标位置算（PanelPlacement.Tray）；失去焦点 / 点外面 / Esc 收起；↑↓ 选、Enter 执行。
 -->
 <UserControl
@@ -69,6 +71,46 @@
                 <TextBlock Grid.Column="1" Text="{x:Bind loc:Strings.Screenshot_Title}" Style="{StaticResource ItemText}"/>
                 <StackPanel x:Name="ScreenshotKeys" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"/>
             </Grid>
+            <Grid x:Name="DelayItem" Tag="delay-screenshot" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <c:PaneIcon Glyph="timer" Style="{StaticResource ItemIcon}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind loc:Strings.Tray_DelayScreenshot}" Style="{StaticResource ItemText}"/>
+                <StackPanel x:Name="DelayKeys" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"/>
+            </Grid>
+            <!-- 录屏（PANE-29）：录制中变成「停止录制」+ 已录时长 -->
+            <Grid x:Name="RecordItem" Tag="record" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <c:PaneIcon x:Name="RecordIcon" Glyph="video" Style="{StaticResource ItemIcon}"/>
+                <TextBlock x:Name="RecordText" Grid.Column="1" Style="{StaticResource ItemText}"/>
+                <StackPanel x:Name="RecordKeys" Grid.Column="2" Orientation="Horizontal" Spacing="2" VerticalAlignment="Center"/>
+                <TextBlock x:Name="RecordTime" Grid.Column="2" Style="{StaticResource ItemText}" Foreground="{ThemeResource PaneText3Brush}" Visibility="Collapsed"/>
+            </Grid>
+
+            <!-- 贴图段（PANE-28） -->
+            <Border x:Name="PinsSeparator" Style="{StaticResource Separator}" Visibility="Collapsed"/>
+            <Grid x:Name="PinsToggleItem" Tag="pins-toggle" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+                <c:PaneIcon x:Name="PinsToggleIcon" Glyph="eye-off" Style="{StaticResource ItemIcon}"/>
+                <TextBlock x:Name="PinsToggleText" Grid.Column="1" Style="{StaticResource ItemText}"/>
+                <TextBlock x:Name="PinsCount" Grid.Column="2" VerticalAlignment="Center" FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextXs}" Foreground="{ThemeResource PaneText3Brush}"/>
+            </Grid>
+            <StackPanel x:Name="PinGroups" Height="30" Orientation="Horizontal" Spacing="4" Padding="36,0,10,0" Visibility="Collapsed"/>
+            <Grid x:Name="PinsThroughItem" Tag="pins-through" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <c:PaneIcon Glyph="click-through" Style="{StaticResource ItemIcon}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind loc:Strings.Tray_ReleasePassThrough}" Style="{StaticResource ItemText}"/>
+            </Grid>
+            <Grid x:Name="PinsRestoreItem" Tag="pins-restore" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <c:PaneIcon Glyph="history" Style="{StaticResource ItemIcon}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind loc:Strings.Screenshot_RestorePins}" Style="{StaticResource ItemText}"/>
+            </Grid>
+            <Grid x:Name="PinsCloseItem" Tag="pins-close" Style="{StaticResource ItemRow}" Visibility="Collapsed">
+                <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
+                <c:PaneIcon Glyph="close" Style="{StaticResource ItemIcon}"/>
+                <TextBlock Grid.Column="1" Text="{x:Bind loc:Strings.Screenshot_CloseAllPins}" Style="{StaticResource ItemText}"/>
+            </Grid>
+            <Border x:Name="PinsEndSeparator" Style="{StaticResource Separator}" Visibility="Collapsed"/>
             <Grid x:Name="TimerItem" Tag="timer" Style="{StaticResource ItemRow}" Visibility="Collapsed">
                 <Grid.ColumnDefinitions><ColumnDefinition Width="18"/><ColumnDefinition Width="*"/></Grid.ColumnDefinitions>
                 <c:PaneIcon Glyph="timer" Style="{StaticResource ItemIcon}"/>

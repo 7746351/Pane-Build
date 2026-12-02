@@ -34,6 +34,11 @@ foreach($entry in (Paths $repo @('ls-files','--stage','-z'))) {
     $files[$target]=$path
 }
 . (Join-Path $PSScriptRoot 'forbidden-scan.ps1')
+# 截图解码器静态链接，公开构建须同时交付对应源码和随安装包分发的许可。
+foreach($name in @('decode.c','identify.c','quirc.c','version_db.c','quirc.h','quirc_internal.h','LICENSE')) {
+    if(!$files.ContainsKey("src/Pane.Native/quirc/$name")){throw "公开清单缺少 quirc 文件：$name"}
+}
+if(!$files.ContainsKey('src/Pane.App/ThirdParty/quirc-LICENSE.txt')){throw '公开清单缺少 quirc 分发许可'}
 $rules=@(Read-ForbiddenRules (Join-Path $repo 'docs/internal.md'))
 $errors=[Collections.Generic.List[string]]::new()
 $payload=@{}
@@ -109,10 +114,16 @@ foreach($path in ($files.Keys | Sort-Object)){
     [IO.File]::WriteAllBytes($to,$payload[$path])
 }
 $all=@(@($files.Keys)+$old | Sort-Object -Unique)
-# 分批传具体路径，避免命令行长度限制；删除项同样进入索引。
-for($i=0;$i -lt $all.Count;$i+=50){Git $destination (@('add','--')+@($all[$i..([Math]::Min($i+49,$all.Count-1))])) | Out-Null}
-if(!$Message){$Message='Initial public release'}
-if(Git $destination @('diff','--cached','--name-only')){Git $destination (@('commit','--quiet','-m',$Message,'--')+$all) | Write-Host}else{Write-Host '公开副本内容未变化，无需提交'}
+$pathspec=[IO.Path]::GetTempFileName()
+try {
+    # 用 NUL 分隔路径表传给 git，避免公开文件增多后超过 Windows 命令行长度限制；删除项同样进入索引。
+    [IO.File]::WriteAllText($pathspec,($all -join [char]0),[Text.UTF8Encoding]::new($false))
+    Git $destination @('add',"--pathspec-from-file=$pathspec",'--pathspec-file-nul') | Out-Null
+    if(!$Message){$Message='Initial public release'}
+    if(Git $destination @('diff','--cached','--name-only')){Git $destination @('commit','--quiet','-m',$Message,"--pathspec-from-file=$pathspec",'--pathspec-file-nul') | Write-Host}else{Write-Host '公开副本内容未变化，无需提交'}
+} finally {
+    Remove-Item -LiteralPath $pathspec -Force -ErrorAction SilentlyContinue
+}
 Git $destination @('config','--local','pane.publicExport','1') | Out-Null
 if(!$SkipTests){
     & (Join-Path $PSScriptRoot 'verify-public.ps1') -Root $destination
