@@ -494,6 +494,7 @@ public sealed partial class GlassPanel : IDisposable
             pendingFocus=false;
             bool retry=retryShowActivation;
             retryShowActivation=false;
+            try{
             if(!retry)Focus();
             else if(Shown&&!Passive)
             {
@@ -501,20 +502,30 @@ public sealed partial class GlassPanel : IDisposable
                 if(foreground==Input||(foreground==showForeground&&Native.SetForegroundWindow(Input)&&Native.GetForegroundWindow()==Input))
                     Focus();
             }
+            }catch(Exception ex){Log($"[EX] Tick.Focus: {ex.Message}");}
         }
-        if(resizing)StepResize();
+        if(resizing){try{StepResize();}catch(Exception ex){Log($"[EX] Tick.StepResize: {ex.Message}");}}
         if(deferFrames>0&&--deferFrames==0){if(Shown&&!IsIconic(Input))FollowTo(deferredRect);else if(!skipComp)try{ElementCompositionPreview.GetElementVisual(root).Opacity=opacity;}catch{}}
-        if(rectAnimating)StepRect();
+        if(rectAnimating){try{StepRect();}catch(Exception ex){Log($"[EX] Tick.StepRect: {ex.Message}");}}
         if(Shown&&!animating)CheckOutsideClick();
         if(Shown&&!animating&&Passive)CheckPassiveForeground();
         if(!animating)return;
+        try{
         double t=animation.Elapsed.TotalMilliseconds,duration=GlassParameters.Token(Showing?"PaneDurNormal":"PaneDurFast")*parameters.Current.MotionSpeed;
         double a=Ease(Math.Min(1,t/duration),Showing?spring:smooth);
         double b=Ease(Math.Min(1,t/(GlassParameters.Token("PaneDurFast")*parameters.Current.MotionSpeed)),smooth);
         // 这里只跟踪当前值（中途反向时作起点、诊断用），画面由合成器的动画负责
         scale=(float)(startScale+((Showing?1:GlassParameters.Token("PaneEnterScale"))-startScale)*a);opacity=(float)(startOpacity+((Showing?1:0)-startOpacity)*b);
-        if(t>=duration&&minimizing){animating=false;minimizing=false;StopAnimations();Layout(positionX,positionY);Native.ShowWindow(Input,6);return;}
-        if(t>=duration){animating=false;StopAnimations();Layout(positionX,positionY);if(!Shown)Gone();else view.OnShown();}
+        if(t>=duration&&minimizing){animating=false;minimizing=false;StopAnimations();Layout(positionX,positionY);Native.ShowWindow(Input,6);Log("[Tick] minimizing done");return;}
+        if(t>=duration){
+            animating=false;
+            Log($"[Tick] anim done t={t:F0}ms duration={duration:F0}ms Shown={Shown}");
+            StopAnimations();
+            Layout(positionX,positionY);
+            if(!Shown){Log("[Tick] calling Gone()");Gone();}
+            else{Log("[Tick] calling view.OnShown()");try{view.OnShown();Log("[Tick] view.OnShown() OK");}catch(Exception ex){Log($"[EX] view.OnShown: {ex.Message}");}}
+        }
+        }catch(Exception ex){Log($"[EX] Tick.anim: {ex.Message}");animating=false;StopAnimations();}
     }
     internal void HideImmediately()
     {
