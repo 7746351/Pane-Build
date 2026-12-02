@@ -71,6 +71,7 @@ public sealed partial class GlassPanel : IDisposable
     int positionX,positionY;
     readonly Stopwatch animation=new();
     bool disposing,focusing,pendingFocus,animating;
+    bool dragging,dragOut,detachingDrag;   // 拖动/拖出状态
     /// <summary>Esc 是否收起窗口（视图没处理时）。二级窗口（文件、翻译、AI 对话）设成 false：Esc 永远不关窗口。</summary>
     public bool EscapeHides {get;set;}=true;
     public GlassPanel(string name, UIElement content, IPanelView view, GlassParameters parameters, bool settingsWindow=false, bool interactive=true, Size? minSize=null)
@@ -81,6 +82,8 @@ public sealed partial class GlassPanel : IDisposable
             // === ctor body ===
             this.view=view;this.parameters=parameters;this.settingsWindow=settingsWindow;
             this.interactive=interactive;proc=WndProc;childProc=ChildWndProc;className="Pane011"+Guid.NewGuid().ToString("N");
+            // === 补回 keyHandler 赋值（原始代码 L67，我们之前改丢了！）===
+            keyHandler=(_,e)=>{if(e.Key==Windows.System.VirtualKey.Escape&&EscapeHides&&!dragOut){e.Handled=true;Hide();}};
             Log("ctor: step1 view/param assign");
             try{spring=((string)GlassParameters.Resource("PaneEaseSpring")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();}catch{spring=[0.5,0.5,0.5,0.5];}
             try{smooth=((string)GlassParameters.Resource("PaneEaseSmooth")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();}catch{smooth=[0.4,0.4,0.4,0.4];}
@@ -100,6 +103,8 @@ public sealed partial class GlassPanel : IDisposable
             Native.SetLayeredWindowAttributes(Visual,0,255,2);if(!interactive)Native.SetLayeredWindowAttributes(Input,0,255,2);
             bool hostBackdrop=ConfigureDwm(WinBuild,Visual,Input,Native.DwmSetWindowAttribute);
             Log($"ctor: step5 DWM OK hostBackdrop={hostBackdrop}");
+            // === 补回设置窗口的 noPeek（原始 L101）：任务栏缩略图速览时不亮出玻璃窗 ===
+            if(settingsWindow){int noPeek=1;Native.DwmSetWindowAttribute(Input,11,ref noPeek,4);}
             dpi=Native.GetDpiForWindow(Input)/96f;
             bool skipComp = NoComposition || WinBuild < 18362;
             if(skipComp)
@@ -129,10 +134,13 @@ public sealed partial class GlassPanel : IDisposable
             Log("ctor: step10c after Grid before Children.Add(content)");
             root.Children.Add(content);
             Log("ctor: step10d after Add before island.Content=root");
-            island.Content=root;
-            Log("ctor: step10e after Content before AddHandler");
-            try{root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);Log("ctor: step10f AddHandler OK");}catch(Exception ex){Log($"[EX] AddHandler: {ex.Message}");}
+            // === 恢复原始顺序：先 AddHandler 再 island.Content ===
+            // keyHandler 已非 null，原始顺序没问题
+            root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);Log("ctor: step10f AddHandler OK");
             root.PointerPressed+=DragPressed;root.PointerMoved+=DragMoved;root.PointerReleased+=DragReleased;root.PointerCaptureLost+=DragCaptureLost;
+            island.Content=root;
+            // === 补回 island.SystemBackdrop（原始 L103）===
+            island.SystemBackdrop=new Microsoft.UI.Xaml.Media.SystemBackdrops.TransparentBackdrop();
             Log("ctor: step11 event handlers OK");
             Log("ctor: step12 SiteBridge.Show");
             island.SiteBridge.Show();
@@ -146,6 +154,7 @@ public sealed partial class GlassPanel : IDisposable
             root.Measure(new Windows.Foundation.Size(Width,Height));root.Arrange(new Windows.Foundation.Rect(0,0,Width,Height));
             Log("ctor: step17 event hookup + ParametersChanged");
             parameters.Changed+=ParametersChanged;view.SizeRequested+=ViewSize;view.CloseRequested+=ViewClose;ParametersChanged(null,EventArgs.Empty);
+            // IPanelDragSource 在 Pane fork main 分支里不存在，跳过连接
             Log("ctor: === DONE ===");
         }
         catch(Exception ex)
@@ -640,3 +649,4 @@ public sealed partial class GlassPanel : IDisposable
     [DllImport("user32.dll",CharSet=CharSet.Unicode)] internal static extern bool GetMonitorInfoW(nint monitor,ref MonitorInfo info);
     [DllImport("shcore.dll")] internal static extern int GetDpiForMonitor(nint monitor,int type,out uint x,out uint y);
 }
+
