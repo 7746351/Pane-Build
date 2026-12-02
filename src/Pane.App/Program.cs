@@ -50,10 +50,23 @@ internal static class Program
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void RunApplication()
     {
-        WinRT.ComWrappersSupport.InitializeComWrappers();
-        Application.Start(parameters=>{
-            SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
-            _ = new Pane.App();
-        });
+        // WinAppSDK SelfContained + BootstrapInitialize=false 在 Win10 17763 上
+        // 必须手动调用 Bootstrap.Initialize() 注册 WinRT 动态依赖
+        // 否则 WinRT 框架状态异常 → 异步后台崩溃（WinUI 内部）
+        try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Initialize(0x00020003); }
+        catch(Exception){ /* 系统自带 WinRT 时（Win11）会失败，忽略 */ }
+        try
+        {
+            WinRT.ComWrappersSupport.InitializeComWrappers();
+            Application.Start(parameters=>{
+                SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+                _ = new Pane.App();
+            });
+        }
+        finally
+        {
+            try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Shutdown(); }
+            catch(Exception){}
+        }
     }
 }
