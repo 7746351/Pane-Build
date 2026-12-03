@@ -129,19 +129,23 @@ public sealed partial class App
         if (!save && (long)p.Width * p.Height > LongShotLimits.MaxComposePixels) return;
         longShotBusy = true;
         s.AutoScroll = false;
+        Hosting.GlassPanel.Log($"[LONGSHOT] finish save={save} size={p.Width}x{p.Height} px={(long)p.Width*p.Height}");
         try
         {
             if (save)
             {
                 var path = await s.SaveAsync(null, CancellationToken.None);
+                Hosting.GlassPanel.Log($"[LONGSHOT] saved {path}");
                 EndLongShot();
                 ScreenshotNotice(string.Format(Strings.Screenshot_Saved, path));
             }
             else
             {
                 var image = await s.ComposeAsync(CancellationToken.None);
+                Hosting.GlassPanel.Log($"[LONGSHOT] composed {image.Width}x{image.Height}");
                 EndLongShot();
                 await Screenshot!.CopyAsync(image, CancellationToken.None);
+                Hosting.GlassPanel.Log("[LONGSHOT] copied");
                 ScreenshotNotice(string.Format(Strings.Screenshot_LongShotCopied, image.Width, image.Height));
             }
         }

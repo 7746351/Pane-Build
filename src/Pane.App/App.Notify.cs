@@ -9,6 +9,7 @@ public sealed partial class App
     /// <summary>报告一个动作失败。what 是动作名（「粘贴」「打开」「复制」），界面线程或后台线程都可以调。用户自己取消的不提示。</summary>
     public void ReportFailure(string what, Exception e)
     {
+        Hosting.GlassPanel.Log($"[FAIL] {what}: {e.GetType().FullName} hr=0x{e.HResult:X8} msg={e.Message}\n{e.StackTrace}");
         if (closing || FailureReason(e) is not { } reason) return;
         queue.TryEnqueue(() => { if (!closing) gestures?.Hint(new(GestureHintKind.Failed, [], CommandName: what, Detail: reason)); });
     }
