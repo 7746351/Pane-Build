@@ -12,12 +12,16 @@ public sealed partial class App
     GlassPanel? trayPanel;
     void ShowTrayMenu(string point)
     {
+        GlassPanel.Log($"[TRAY] enter point={point}");
         var parts=point.Split(',');
         if(parts.Length!=2||!int.TryParse(parts[0],out var x)||!int.TryParse(parts[1],out var y))return;
         if(trayPanel==null)
         {
+            GlassPanel.Log("[TRAY] before new TrayMenuView");
             trayView=new TrayMenuView();trayView.Invoked+=(_,id)=>TrayInvoked(id);
+            GlassPanel.Log("[TRAY] after new TrayMenuView, before new GlassPanel");
             trayPanel=new GlassPanel(Strings.Tray_Title,trayView,trayView,Glass){Placement=PanelPlacement.Tray};
+            GlassPanel.Log("[TRAY] after new GlassPanel");
             WatchFrames(trayPanel);trayPanel.Prepare();panels.Add("tray",trayPanel);
         }
         var u=Updates;
@@ -35,7 +39,9 @@ public sealed partial class App
             Screenshot!=null?HotkeyBox.Names(Store.Current.Screenshot.EffectiveHotkey).ToList():null));   /* 截图（165） */
         foreach(var other in panels.Values)if(other!=trayPanel&&!KeepPinned(other))other.Hide();
         current=trayPanel;
+        GlassPanel.Log("[TRAY] before Show");
         trayPanel.Show(true,x,y,!demo);
+        GlassPanel.Log("[TRAY] after Show");
     }
     void TrayInvoked(string id)
     {
