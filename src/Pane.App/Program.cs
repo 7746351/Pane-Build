@@ -5,6 +5,11 @@ internal static class Program
 {
     [STAThread] static void Main()
     {
+        // 诊断：把「未处理异常」和「首次异常」都写进 pane-crash.log（Win10 上闪退通常没有对话框）
+        static void Diag(string msg){try{File.AppendAllText(Path.Combine(Path.GetTempPath(),"pane-crash.log"),$"[DIAG] {DateTime.Now:HH:mm:ss.fff} [T{Environment.CurrentManagedThreadId}] {msg}{Environment.NewLine}");}catch{}}
+        AppDomain.CurrentDomain.UnhandledException+=(_,e)=>{var x=e.ExceptionObject as Exception;Diag($"[UE] terminating={e.IsTerminating} {x?.GetType().FullName} hr=0x{x?.HResult:X8} {x?.Message}\n{x?.StackTrace}");};
+        EventHandler<System.Runtime.ExceptionServices.FirstChanceExceptionEventArgs> firstChance=(_,e)=>{var x=e.Exception;if(x is IOException or OperationCanceledException)return;Diag($"[FCE] {x.GetType().FullName} hr=0x{x.HResult:X8} {x.Message}");};
+        AppDomain.CurrentDomain.FirstChanceException+=firstChance;
         var args=Environment.GetCommandLineArgs().Skip(1).ToArray();
         var mode = Pane.Hosting.RuntimeMode.Current;
         if (Environment.GetEnvironmentVariable("PANE_DEMO") == "1" ||
@@ -52,11 +57,8 @@ internal static class Program
     {
         static void Log(string msg){try{File.AppendAllText(Path.Combine(Path.GetTempPath(),"pane-crash.log"),$"[PROG] {DateTime.Now:HH:mm:ss.fff} {msg}{Environment.NewLine}");}catch{}}
         Log($"RunApplication enter build={Environment.OSVersion.Version.Build}");
-        // WinAppSDK SelfContained + BootstrapInitialize=false 在 Win10 17763 上
-        // 必须手动调用 Bootstrap.Initialize() 注册 WinRT 动态依赖
-        // 否则 WinRT 框架状态异常 → 异步后台崩溃（WinUI 内部）
-        try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Initialize(0x00020003); Log("Bootstrap.Initialize OK"); }
-        catch(Exception ex){ Log($"Bootstrap.Initialize FAIL: {ex.GetType().Name}: {ex.Message}"); }
+        // 注意：WindowsAppSDKSelfContained=true 时不需要 Bootstrap.Initialize（微软文档明确写着），
+        // 17763 上实测它只会抛 COMException（找不到框架包），没有收益，已移除。
         try
         {
             Log("ComWrappersSupport.Initialize...");
@@ -72,10 +74,5 @@ internal static class Program
             Log("Application.Start returned");
         }
         catch(Exception ex){ Log($"RunApplication EX: {ex}"); throw; }
-        finally
-        {
-            try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Shutdown(); Log("Bootstrap.Shutdown OK"); }
-            catch(Exception ex){ Log($"Bootstrap.Shutdown FAIL: {ex.Message}"); }
-        }
     }
 }
