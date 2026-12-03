@@ -29,6 +29,12 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     public GestureHintView()
     {
         InitializeComponent();
+        // Win10 降级（build<18362）：没有玻璃层，提示框自己画一张半透明圆角卡片
+        if(Environment.OSVersion.Version.Build<18362)
+        {
+            bool dark=((App)Application.Current).Glass.Dark;
+            HintBackdrop.Background=new Microsoft.UI.Xaml.Media.SolidColorBrush(dark?Windows.UI.Color.FromArgb(0xD8,0x1C,0x1C,0x1C):Windows.UI.Color.FromArgb(0xD8,0xF4,0xF4,0xF4));
+        }
     }
 
     static double Speed => ((App)Application.Current).Glass.Current.MotionSpeed;

@@ -238,6 +238,10 @@ public sealed partial class GlassPanel : IDisposable
         Log($"Show: enter Shown={Shown} near={near} px={px} py={py}");
         try{
         if(disposing)return;
+        // Win10 降级：居中提示框（手势提示）窗口铺满工作区，必须保持透明；其它面板给纯色底
+        if(skipComp)root.Background=new SolidColorBrush(Placement==PanelPlacement.Center
+            ?Microsoft.UI.Colors.Transparent
+            :parameters.Dark?Windows.UI.Color.FromArgb(220,28,28,32):Windows.UI.Color.FromArgb(220,245,245,247));
         passive=passive&&interactive&&!settingsWindow&&!demo;
         if(passive)activate=false;
         Log("Show: step1 SetPassive");
