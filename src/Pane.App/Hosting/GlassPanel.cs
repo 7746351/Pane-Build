@@ -273,14 +273,31 @@ public sealed partial class GlassPanel : IDisposable
         // 新建的窗口第一次显示时先隐身，等内容和玻璃都画好一帧再现身、开始淡入；常驻面板（启动器等）不多等
         Log("Show: step5 Layout");
         Layout(x-(int)(48*dpi),y-(int)(48*dpi));Shown=true;
-        Log("Show: step6 Cloak/Reveal/Animate");
-        if(!shownOnce&&!revealing){shownOnce=true;Cloak(true);revealing=true;Reveal(++revealVersion);}else if(!revealing)Animate();
+        Log($"Show: step6 Cloak/Reveal/Animate skipComp={skipComp} revealing={revealing} shownOnce={shownOnce}");
+        if(skipComp)
+        {
+            // Win10 无 composition：直接 Animate，不走 Cloak/Reveal 路径（Cloak 在 Win10 是 no-op，Reveal 会卡死 revealing）
+            Log("Show: step6a skipComp → 直接 Animate()");
+            Animate();
+        }
+        else if(!shownOnce&&!revealing){shownOnce=true;Cloak(true);revealing=true;Reveal(++revealVersion);}
+        else if(!revealing)Animate();
         Log("Show: step7 ShowWindow+SetWindowPos");
-        Native.ShowWindow(Visual,4);Native.ShowWindow(Input,4);Native.SetWindowPos(Visual,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);Native.SetWindowPos(Input,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);
+        bool swV=Native.ShowWindow(Visual,4);bool swI=Native.ShowWindow(Input,4);
+        Log($"Show: step7 ShowWindow Visual={swV} Input={swI}");
+        bool spV1=Native.SetWindowPos(Visual,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);
+        bool spI1=Native.SetWindowPos(Input,settingsWindow&&!demo?0:-1,0,0,0,0,0x13);
+        Log($"Show: step7 SetWindowPos1 Visual={spV1} Input={spI1}");
         // 两次独立置顶不能保证 owner 与 owned 窗口连续；背景可能插在中间。
         // 显式以输入窗定位视觉窗，并禁止系统联动调整所有者的 Z 序。
         Log("Show: step8 SetWindowPos owner");
-        if(!Native.SetWindowPos(Visual,Input,0,0,0,0,0x213))throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        bool spV2=Native.SetWindowPos(Visual,Input,0,0,0,0,0x213);
+        Log($"Show: step8 SetWindowPos2 Visual={spV2}");
+        if(!spV2)throw new System.ComponentModel.Win32Exception(Marshal.GetLastWin32Error());
+        // === Win32 状态诊断 ===
+        Log($"Show: step8b IsVisible V={Native.IsWindowVisible(Visual)} I={Native.IsWindowVisible(Input)}");
+        Native.GetWindowRect(Visual,out var vr);Native.GetWindowRect(Input,out var ir);
+        Log($"Show: step8c VisualRect=({vr.Left},{vr.Top},{vr.Right-vr.Left}x{vr.Bottom-vr.Top}) InputRect=({ir.Left},{ir.Top},{ir.Right-ir.Left}x{ir.Bottom-ir.Top})");
         retryShowActivation=false;
         if(!demo&&activate&&interactive)
         {
@@ -414,7 +431,7 @@ public sealed partial class GlassPanel : IDisposable
     {
         try
         {
-            if(compositor==null){Animate();return;}
+            if(compositor==null){revealing=false;Animate();return;}
             // 内容（XAML）画出一帧、玻璃（系统合成器）提交一帧；最多等 400 毫秒，超时照常出现
             var xaml=new System.Threading.Tasks.TaskCompletionSource();
             void Rendered(object? sender,object e){if(root.IsLoaded)xaml.TrySetResult();}
