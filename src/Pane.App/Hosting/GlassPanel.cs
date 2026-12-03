@@ -97,6 +97,8 @@ public sealed partial class GlassPanel : IDisposable
         island.Initialize(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(Input));
         // 设计改：贴左上角。宿主窗按 Ceiling 取整总比 root 大一点，默认居中会让整片内容随高度动画在 0 / 1 像素之间跳
         root=new Grid{Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent),RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,TabFocusNavigation=KeyboardNavigationMode.Cycle,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};
+        // Win10 降级：没有 SceneB 玻璃层，面板必须自己给一层不透明底色，否则整个界面是透明的
+        if(skipComp)root.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(0xE6,0x1C,0x1C,0x1C):Windows.UI.Color.FromArgb(0xE6,0xF4,0xF4,0xF4));
         root.Children.Add(content);root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);/* 设计改：视图处理过的 Esc（如启动器的「先清空输入」）不再收起 */
         root.PointerPressed+=DragPressed;root.PointerMoved+=DragMoved;root.PointerReleased+=DragReleased;root.PointerCaptureLost+=DragCaptureLost;
         island.Content=root;if(!skipComp)island.SystemBackdrop=new TransparentBackdrop();island.SiteBridge.Show();Layout(0,0);
