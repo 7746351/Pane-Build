@@ -41,6 +41,7 @@ public sealed class GestureOverlay : IDisposable
     /// <param name="color">按触发键设的轨迹颜色；null = 主题色。</param>
     public void TrailBegin(int x, int y, Color? color = null)
     {
+        GlassPanel.Log($"[GEST] TrailBegin({x},{y}) ShowTrail={ShowTrail}");
         anchor = (x, y);
         freshGesture = true;
         if (!ShowTrail) return;
@@ -73,6 +74,7 @@ public sealed class GestureOverlay : IDisposable
 
     public void Hint(GestureHint hint)
     {
+        GlassPanel.Log($"[GEST] Hint kind={hint.Kind} arrows={hint.Arrows.Count}");
         if (!ShowHint) return;
         // 上一笔的提示还没收起时又开始画：清空箭头，从头逐个弹出
         if (freshGesture) { freshGesture = false; view.Reset(); }
