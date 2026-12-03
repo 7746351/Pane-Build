@@ -197,7 +197,7 @@ public sealed partial class SuperView
             Grid.SetColumnSpan(empty, 4);
             grid.Children.Add(empty);
         }
-        var tools = Tools.Where(t => ModuleGate.On(t.Module)).ToList();
+        var tools = Tools.Where(t => ModuleGate.On(t.Module) && !(Pane.Hosting.OfflineMode.On && t.Id == "screenshot")).ToList();
         if (tools.Count > 0)
         {
             // 分隔线（上下 6），小工具总从新的一行开始

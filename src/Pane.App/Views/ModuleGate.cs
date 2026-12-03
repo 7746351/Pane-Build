@@ -1,5 +1,6 @@
 using Microsoft.UI.Xaml;
 using Pane.Contracts;
+using Pane.Hosting;
 
 namespace Pane.Views;
 
@@ -7,5 +8,5 @@ namespace Pane.Views;
 // 宿主还没建好能力目录时（启动早期）当作都在，免得一闪而过的空白。
 static class ModuleGate
 {
-    public static bool On(string id) => ((App)Application.Current).Modules is not { } m || m.IsActive(id);
+    public static bool On(string id) => !OfflineMode.Blocked(id) && (((App)Application.Current).Modules is not { } m || m.IsActive(id));
 }

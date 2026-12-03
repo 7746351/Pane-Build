@@ -71,7 +71,7 @@ internal sealed partial class ScreenshotService : IScreenshotService, IDisposabl
     public void Apply(ScreenshotSettings value)
     {
         ObjectDisposedException.ThrowIf(disposed,this);
-        var key=value.EffectiveHotkey;
+        var key=Hosting.OfflineMode.On?null:value.EffectiveHotkey;
 
         settings=value;
         if (!bind || recording) return;
@@ -86,12 +86,12 @@ internal sealed partial class ScreenshotService : IScreenshotService, IDisposabl
         if (captureKey != key) ReleaseKey(1, ref captureKey);
         if (pinKey != value.PinHotkey) ReleaseKey(2, ref pinKey);
         if (delayKey != value.DelayHotkey) ReleaseKey(3, ref delayKey);
-        Hotkey?[] requested=[value.PinsToggleHotkey,value.PinRestoreHotkey,value.PinPassThroughHotkey,value.RecordHotkey];
+        Hotkey?[] requested=[value.PinsToggleHotkey,value.PinRestoreHotkey,value.PinPassThroughHotkey,Hosting.OfflineMode.On?null:value.RecordHotkey];
         for(int i=0;i<requested.Length;i++)
             if(requested[i]!=managementKeys[i]) ReleaseKey(FirstManagementId+i,ref managementKeys[i]);
         string? captureProblem = RegisterKey(1, key, ref captureKey);
         string? pinProblem = RegisterKey(2, value.PinHotkey, ref pinKey);
-        string? delayProblem = RegisterKey(3, value.DelayHotkey, ref delayKey);
+        string? delayProblem = RegisterKey(3, Hosting.OfflineMode.On?null:value.DelayHotkey, ref delayKey);
         bool changed=false;
         for(int i=0;i<requested.Length;i++)
         {
@@ -156,6 +156,7 @@ internal sealed partial class ScreenshotService : IScreenshotService, IDisposabl
     }
     public void Request(ScreenshotSource source)
     {
+        if (Hosting.OfflineMode.On) return;   // 离线版：不截屏（贴图不受影响）
         if (!queue.HasThreadAccess) { queue.TryEnqueue(()=>Request(source)); return; }
         if (disposed || Busy || activeLongShot!=null || activeRecording!=null) return;
         if (countdownTimer!=null) EndCountdown(0);

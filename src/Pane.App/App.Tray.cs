@@ -44,10 +44,10 @@ public sealed partial class App
             Modules.IsActive(ModuleIds.Rename)&&!Modules.IsActive(ModuleIds.Launcher)&&!Modules.IsActive(ModuleIds.SuperPanel),   /* 055：按能力列菜单项 */
             Modules.IsActive(ModuleIds.PowerTimer)&&PowerTimer!=null,
             PowerTimer?.Current is {} timer?string.Format(Strings.Tray_TimerStatus,(object?)PowerTimerText.State(timer),(object?)PowerTimerText.Span(timer.At-DateTimeOffset.Now)):null,   /* 058 */
-            Screenshot!=null?HotkeyBox.Names(Store.Current.Screenshot.EffectiveHotkey).ToList():null,   /* 截图（165） */
-            Screenshot!=null?(Store.Current.Screenshot.DelayHotkey is {} delay?HotkeyBox.Names(delay).ToList():[]):null,   /* 延时截图（PANE-26） */
-            Screenshot!=null?new TrayPins(PinCount,PinsHidden,PinGroups,AnyPinPassThrough,CanRestorePins,CanManagePins):null,   /* 贴图段（PANE-28） */
-            Screenshot!=null&&CanRecord?(Store.Current.Screenshot.RecordHotkey is {} record?HotkeyBox.Names(record).ToList():[]):null,   /* 录屏（PANE-29） */
+            OfflineMode.On?null:(Screenshot!=null?HotkeyBox.Names(Store.Current.Screenshot.EffectiveHotkey).ToList():null),   /* 截图（165）；离线版没有截图 */
+            OfflineMode.On?null:(Screenshot!=null?(Store.Current.Screenshot.DelayHotkey is {} delay?HotkeyBox.Names(delay).ToList():[]):null),   /* 延时截图（PANE-26） */
+            Screenshot!=null?new TrayPins(PinCount,PinsHidden,PinGroups,AnyPinPassThrough,CanRestorePins,CanManagePins):null,   /* 贴图段（PANE-28）：离线版保留 */
+            OfflineMode.On?null:(Screenshot!=null&&CanRecord?(Store.Current.Screenshot.RecordHotkey is {} record?HotkeyBox.Names(record).ToList():[]):null),   /* 录屏（PANE-29）；离线版没有 */
             RecordingTimeText);
     }
     void TrayInvoked(string id)

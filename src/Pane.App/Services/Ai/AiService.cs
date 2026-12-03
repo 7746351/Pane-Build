@@ -87,7 +87,7 @@ public sealed partial class AiService : IAiService,IAiSetup,IDisposable
     }
     internal HttpClient Client(AiSettings settings)
     {
-        lock(gate){if(!moduleEnabled)throw new AiCredentialException("AI 未启用"); /* TODO(design): 移入资源。 */ ObjectDisposedException.ThrowIf(lifetime.IsCancellationRequested,this);var proxy=(settings.Proxy,settings.Proxy==AiProxyMode.Custom?settings.ProxyUrl??"":"");
+        lock(gate){if(Pane.Hosting.OfflineMode.On)throw new AiNetworkException("离线版不联网");if(!moduleEnabled)throw new AiCredentialException("AI 未启用"); /* TODO(design): 移入资源。 */ ObjectDisposedException.ThrowIf(lifetime.IsCancellationRequested,this);var proxy=(settings.Proxy,settings.Proxy==AiProxyMode.Custom?settings.ProxyUrl??"":"");
             if(!clients.TryGetValue(proxy,out var client)){
                 var handler=CreateHandler(settings);
                 clients[proxy]=client=new HttpClient(endpoints.WrapHandler?.Invoke(handler)??handler){Timeout=Timeout.InfiniteTimeSpan};

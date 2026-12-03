@@ -22,10 +22,12 @@ public sealed partial class SettingsView
         if (ModuleGate.On(ModuleIds.Words)) global.Add(WordsHotkeyRow(s.Words.Hotkey, s.Launcher.Hotkey, Strings.Module_Words_Name));
         if (ModuleGate.On(ModuleIds.Memo)) global.Add(MemoHotkeyRow(s.Memo.Hotkey, s.Launcher.Hotkey, Strings.Memo_Title));
         if (ModuleGate.On(ModuleIds.Screenshot)) {
-            global.Add(ScreenshotHotkeyRow(Strings.Screenshot_Title));
-            global.Add(DelayHotkeyRow(Strings.Tray_DelayScreenshot));   // 延时截图（PANE-26）
-            if (app.CanRecord) global.Add(RecordHotkeyRow(Strings.Screenshot_Record));   // 录屏（PANE-29）
-            global.Add(PinHotkeyRow(Strings.Screenshot_Pin));   // 贴图热键（PANE-24，issue 103）
+            if (!Pane.Hosting.OfflineMode.On) {
+                global.Add(ScreenshotHotkeyRow(Strings.Screenshot_Title));
+                global.Add(DelayHotkeyRow(Strings.Tray_DelayScreenshot));   // 延时截图（PANE-26）
+                if (app.CanRecord) global.Add(RecordHotkeyRow(Strings.Screenshot_Record));   // 录屏（PANE-29）
+            }
+            global.Add(PinHotkeyRow(Strings.Screenshot_Pin));   // 贴图热键（PANE-24，issue 103）——离线版保留
             global.Add(PinsToggleHotkeyRow());   // 贴图管理（PANE-28）
             global.Add(PinRestoreHotkeyRow());
             global.Add(PinPassThroughHotkeyRow());

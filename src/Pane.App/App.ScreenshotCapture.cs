@@ -26,7 +26,7 @@ public sealed partial class App
     internal RecordSupport RecordSupport => Screenshot is not { } s ? RecordSupport.None
         : DesignCapture ? RecordSupport.Mp4 | RecordSupport.Gif | RecordSupport.SystemAudio | RecordSupport.Microphone : s.RecordSupport;
 
-    internal bool CanRecord => (RecordSupport & (RecordSupport.Mp4 | RecordSupport.Gif)) != 0;
+    internal bool CanRecord => !Hosting.OfflineMode.On && (RecordSupport & (RecordSupport.Mp4 | RecordSupport.Gif)) != 0;
 
     // ================= 录屏入口 =================
 

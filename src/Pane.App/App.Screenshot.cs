@@ -42,7 +42,7 @@ public sealed partial class App
             service.PinRestoreRequested+=App.OnPinRestoreRequested;
             service.PinPassThroughOffRequested+=App.OnPinPassThroughOffRequested;
             App.screenshot=service;
-            Services.Launcher.CommandSource.RecordingAvailable=App.CanRecord;
+            Services.Launcher.CommandSource.RecordingAvailable=!Hosting.OfflineMode.On && App.CanRecord;
             return Task.CompletedTask;
         }
         public override async Task StopAsync(CancellationToken token)

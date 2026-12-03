@@ -16,7 +16,8 @@ public sealed class GestureOverlay : IDisposable
 {
     readonly GlassParameters glass;
     readonly GestureHintView view = new();
-    readonly GestureTrail trail = new();
+    // Win10 1809（build<18362）没有 Composition 桌面互操作：改用 GDI 分层窗画轨迹。
+    readonly IGestureTrail trail = Environment.OSVersion.Version.Build < 18362 ? new GestureTrailGdi() : new GestureTrail();
     internal readonly GlassPanel Panel;
     (int X, int Y)? anchor;
     bool freshGesture;

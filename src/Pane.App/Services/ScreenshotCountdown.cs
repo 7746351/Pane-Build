@@ -31,6 +31,7 @@ internal sealed partial class ScreenshotService
 
     public void RequestDelayed(ScreenshotSource source)
     {
+        if (Hosting.OfflineMode.On) return;   // 离线版：没有延时截图
         if (!queue.HasThreadAccess) { queue.TryEnqueue(()=>RequestDelayed(source)); return; }
         if (disposed || Busy || activeLongShot!=null || activeRecording!=null) return;
         if (countdownTimer!=null) { CancelDelayed(); return; }

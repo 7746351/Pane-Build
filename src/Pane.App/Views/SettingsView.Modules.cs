@@ -64,7 +64,7 @@ public sealed partial class SettingsView
         var grid = new Grid { ColumnSpacing = 12, RowSpacing = 12, Margin = new Thickness(0, 8, 0, 0) };
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
         grid.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-        var list = catalog.Modules.Where(m => !m.Hidden).ToList();
+        var list = catalog.Modules.Where(m => !m.Hidden && !Pane.Hosting.OfflineMode.Hidden(m.Id)).ToList();
         for (int i = 0; i < list.Count; i++)
         {
             if (i % 2 == 0) grid.RowDefinitions.Add(new RowDefinition { Height = GridLength.Auto });

@@ -84,7 +84,7 @@ public sealed partial class App
         // 新能力只需新增一个类，在此登记；显示顺序由这个列表决定。
         cloudModule = new(() => demo ? new DesignData.CloudSample() : new Services.Cloud.AccountService(Store.DirectoryPath, Settings.SettingsStore.CurrentVersion()), Store);
         var host = new ModuleHost([new LauncherModule(this), new ClipboardModule(this), new GesturesModule(this),
-            new SuperModule(this), new AiModule(this), new FolderJumpModule(this), new RenameModule(this), new PowerTimerModule(this), new ScreenshotModule(this), new WordsModule(this), new MemoModule(this), cloudModule], Store,
+            new SuperModule(this), new FolderJumpModule(this), new RenameModule(this), new PowerTimerModule(this), new ScreenshotModule(this), new WordsModule(this), new MemoModule(this)], Store,
             () => WinVService?.State is WinVState.On or WinVState.Pending, OnUi);
         Modules = host;
         Store.DispatchSyncNotification = notify => queue.TryEnqueue(() => { if (!closing) notify(); });
@@ -194,11 +194,11 @@ public sealed partial class App
             var everything = new Pane.Services.Launcher.EverythingSearch(memory: () => a.launcherSearch?.SearchMemory); a.FileSearchStatus = everything;
             if (!a.demo)
             {
-                a.launcherSearch = new(a.Store, new Pane.Services.Launcher.WindowsAppCatalog(a.Store.DirectoryPath), everything, new Pane.Services.Launcher.WindowsLauncherExecutor(c => a.queue.TryEnqueue(() => a.Command(c))), a.OpenTargets, screenshotEnabled: () => a.Screenshot != null);
+                a.launcherSearch = new(a.Store, new Pane.Services.Launcher.WindowsAppCatalog(a.Store.DirectoryPath), everything, new Pane.Services.Launcher.WindowsLauncherExecutor(c => a.queue.TryEnqueue(() => a.Command(c))), a.OpenTargets, screenshotEnabled: () => !OfflineMode.On && a.Screenshot != null);
                 a.launcherSearch.HotkeyIndexChanged += a.AppIndexChanged;
                 a.launcherSearch.NoteProvider = () => a.Notes;
                 a.launcherSearch.RecentFileProvider = () => a.Files;
-                a.launcherSearch.PowerTimerProvider = () => a.PowerTimer; a.WebSuggestions = new Pane.Services.Launcher.WebSuggestions(() => a.Store.Current.Launcher.WebSuggestions);
+                a.launcherSearch.PowerTimerProvider = () => a.PowerTimer; a.WebSuggestions = new Pane.Services.Launcher.WebSuggestions(() => a.Store.Current.Launcher.WebSuggestions && !OfflineMode.On);
                 a.TerminalHistory = a.launcherSearch.TerminalHistory;
                 a.WebSearchHistory = a.launcherSearch.WebSearchHistory;
                 a.SearchMemory = a.launcherSearch.SearchMemory;
@@ -208,7 +208,7 @@ public sealed partial class App
                 SettingsView.HomeSearch = a.launcherSearch;
             }
             if(a.demo)a.WebSearchHistory=new Pane.DesignData.WebSearchHistorySample(()=>a.Store.Current.Launcher.RememberWebSearches);
-            a.EngineIcons=new Pane.Services.Launcher.EngineIcons(a.Store.DirectoryPath,!a.demo);
+            a.EngineIcons=new Pane.Services.Launcher.EngineIcons(a.Store.DirectoryPath,!a.demo && !OfflineMode.On);
             a.Files = a.demo ? new Pane.DesignData.FileSearchSample() : new Pane.Services.Launcher.FileSearch(new Pane.Services.Launcher.EverythingIpc(), new Pane.Services.Launcher.WindowsLauncherExecutor(c => a.queue.TryEnqueue(() => a.Command(c))), a.launcherSearch!.OpenFileAsync, () => a.launcherSearch?.SearchMemory);
             var view = new LauncherView((ILauncherSearch?)a.launcherSearch ?? new Pane.DesignData.LauncherSampleSearch { PinnedApps = () => a.Store.Current.Launcher.PinnedApps }, a.Ai, a.secondaryActions!,
                 a.demo ? new Pane.DesignData.LauncherAttachmentActionsSample() : new Pane.Services.Clipboard.ClipboardAttachmentActions(a.launcherSearch!),

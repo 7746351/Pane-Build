@@ -16,6 +16,12 @@ on:
         description: Product version
         required: true
         default: '1.4.1'
+      offline:
+        description: Offline build (no screenshot/AI/cloud/account/auto-update, no network)
+        required: true
+        default: 'false'
+        type: choice
+        options: ['false', 'true']
 permissions:
   contents: write
 jobs:
@@ -33,7 +39,7 @@ jobs:
       - name: Restore NuGet
         run: dotnet restore src/Pane.App/Pane.App.csproj -p:EnableWindowsTargeting=true
       - name: Build Portable JIT
-        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -o dist/Pane-Portable -p:Version=${{ inputs.version }} -p:FileVersion=${{ inputs.version }}.0
+        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -p:PaneOffline=${{ inputs.offline }} -o dist/Pane-Portable -p:Version=${{ inputs.version }} -p:FileVersion=${{ inputs.version }}.0
         shell: pwsh
       - name: Add portable marker
         run: New-Item -ItemType File -Path dist/Pane-Portable/portable -Force | Out-Null
@@ -41,7 +47,7 @@ jobs:
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Pane-Portable-Win10-17763
+          name: Pane-Portable-${{ inputs.offline == 'true' && 'Offline-' || '' }}Win10-17763
           path: dist/Pane-Portable
           compression-level: 9
       - name: Zip for Release
@@ -56,6 +62,6 @@ jobs:
           if (gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null) {
             gh release upload $tag dist/Pane-Portable.zip --repo $env:GITHUB_REPOSITORY --clobber
           } else {
-            gh release create $tag dist/Pane-Portable.zip --repo $env:GITHUB_REPOSITORY --title $name --notes "Auto-built from $env:GITHUB_SHA"
+            gh release create $tag dist/Pane-Portable.zip --repo $env:GITHUB_REPOSITORY --title $name --notes "Auto-built from $env:GITHUB_SHA (offline=${{ inputs.offline }})"
           }
         shell: pwsh

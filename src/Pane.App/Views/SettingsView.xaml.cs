@@ -232,7 +232,7 @@ public sealed partial class SettingsView : UserControl, IPanelView
 
     // ================= 外壳 =================
 
-    bool Visible(Section s) => s.Mod is null || app.Modules.IsActive(s.Mod);
+    bool Visible(Section s) => s.Mod is null || (!Pane.Hosting.OfflineMode.Hidden(s.Mod) && app.Modules.IsActive(s.Mod));
 
     // 导航只列启用了的能力的分区；当前分区所属的能力被停用了，就回到「能力」页
     void BuildNav()

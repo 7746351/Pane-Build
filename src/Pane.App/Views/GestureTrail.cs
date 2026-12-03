@@ -11,7 +11,7 @@ using Windows.UI.Composition;
 
 namespace Pane.Views;
 
-public sealed class GestureTrail : IDisposable
+public sealed class GestureTrail : IGestureTrail
 {
     sealed record Surface(nint Window, Windows.UI.Composition.Desktop.DesktopWindowTarget Target, ContainerVisual Root,
         ShapeVisual Glow, ShapeVisual Mask, ShapeVisual Core, CompositionEllipseGeometry Head, DropShadow Shadow, Native.Rect Bounds, float Dpi);
@@ -37,7 +37,7 @@ public sealed class GestureTrail : IDisposable
     /// <summary>淡出时长乘的动效速度（设置里的值）。</summary>
     public double MotionSpeed { get; set; } = 1;
     public bool Settled => fadeEnd == 0;
-    internal bool Active => drawing || visible || fadeEnd != 0;
+    public bool Active => drawing || visible || fadeEnd != 0;
 
     public void Begin(int x, int y, Color color)
     {
