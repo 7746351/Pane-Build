@@ -8,6 +8,14 @@ on:
         default: 'false'
         type: choice
         options: ['false', 'true']
+      tag:
+        description: Release tag
+        required: true
+        default: 'v1.3.0-LTSC-2019-stable'
+      version:
+        description: Product version
+        required: true
+        default: '1.3.0'
 permissions:
   contents: write
 jobs:
@@ -25,7 +33,7 @@ jobs:
       - name: Restore NuGet
         run: dotnet restore src/Pane.App/Pane.App.csproj -p:EnableWindowsTargeting=true
       - name: Build Portable JIT
-        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -o dist/Pane-Portable -p:Version=1.3.0 -p:FileVersion=1.3.0.0
+        run: dotnet publish src/Pane.App/Pane.App.csproj -c Release -r win-x64 -p:PublishAot=false -o dist/Pane-Portable -p:Version=${{ inputs.version }} -p:FileVersion=${{ inputs.version }}.0
         shell: pwsh
       - name: Add portable marker
         run: New-Item -ItemType File -Path dist/Pane-Portable/portable -Force | Out-Null
@@ -43,8 +51,8 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          $tag = "v1.3.0-LTSC-2019-fix"
-          $name = "Pane v1.3.0-LTSC-2019-fix (SceneB API guard)"
+          $tag = "${{ inputs.tag }}"
+          $name = "Pane $tag"
           if (gh release view $tag --repo $env:GITHUB_REPOSITORY 2>$null) {
             gh release upload $tag dist/Pane-Portable.zip --repo $env:GITHUB_REPOSITORY --clobber
           } else {

@@ -20,8 +20,10 @@ public sealed partial class GlassPanel : IDisposable
     static readonly string LogFile=Path.Combine(Path.GetTempPath(),"pane-crash.log");
     static readonly string LogFile2=Path.Combine(AppContext.BaseDirectory,"crash.log");
     static readonly object _logLock=new();
+    internal static readonly bool Diag=Environment.GetEnvironmentVariable("PANE_DIAG")=="1";
     internal static void Log(string msg)
     {
+        if(!Diag)return;
         try
         {
             lock(_logLock)
