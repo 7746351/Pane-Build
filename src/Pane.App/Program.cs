@@ -50,23 +50,32 @@ internal static class Program
     [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
     static void RunApplication()
     {
+        static void Log(string msg){try{File.AppendAllText(Path.Combine(Path.GetTempPath(),"pane-crash.log"),$"[PROG] {DateTime.Now:HH:mm:ss.fff} {msg}{Environment.NewLine}");}catch{}}
+        Log($"RunApplication enter build={Environment.OSVersion.Version.Build}");
         // WinAppSDK SelfContained + BootstrapInitialize=false 在 Win10 17763 上
         // 必须手动调用 Bootstrap.Initialize() 注册 WinRT 动态依赖
         // 否则 WinRT 框架状态异常 → 异步后台崩溃（WinUI 内部）
-        try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Initialize(0x00020003); }
-        catch(Exception){ /* 系统自带 WinRT 时（Win11）会失败，忽略 */ }
+        try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Initialize(0x00020003); Log("Bootstrap.Initialize OK"); }
+        catch(Exception ex){ Log($"Bootstrap.Initialize FAIL: {ex.GetType().Name}: {ex.Message}"); }
         try
         {
+            Log("ComWrappersSupport.Initialize...");
             WinRT.ComWrappersSupport.InitializeComWrappers();
+            Log("Application.Start...");
             Application.Start(parameters=>{
+                Log("Application.Start callback enter");
                 SynchronizationContext.SetSynchronizationContext(new Microsoft.UI.Dispatching.DispatcherQueueSynchronizationContext(Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread()));
+                Log("DispatcherQueue context set");
                 _ = new Pane.App();
+                Log("Pane.App created");
             });
+            Log("Application.Start returned");
         }
+        catch(Exception ex){ Log($"RunApplication EX: {ex}"); throw; }
         finally
         {
-            try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Shutdown(); }
-            catch(Exception){}
+            try { Microsoft.Windows.ApplicationModel.DynamicDependency.Bootstrap.Shutdown(); Log("Bootstrap.Shutdown OK"); }
+            catch(Exception ex){ Log($"Bootstrap.Shutdown FAIL: {ex.Message}"); }
         }
     }
 }
