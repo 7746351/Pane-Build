@@ -123,6 +123,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     // 原型 @keyframes arrow-in：0.6 → 1、淡入，--dur-slow + --ease-spring
     void PopIn(FrameworkElement element, Vector3? center)
     {
+        if (Environment.OSVersion.Version.Build < 18362) return;   // Win10 1809 无靠谱的 XAML 合成
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var c = visual.Compositor;
         if (center is { } p) visual.CenterPoint = p;
@@ -143,6 +144,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     // 原型 .is-done：40% 处 1.04
     void Pulse()
     {
+        if (Environment.OSVersion.Version.Build < 18362) return;   // Win10 1809 无靠谱的 XAML 合成
         var visual = ElementCompositionPreview.GetElementVisual(Root);
         var c = visual.Compositor;
         visual.CenterPoint = new Vector3((float)Root.DesiredSize.Width / 2, (float)Root.DesiredSize.Height / 2, 0);
