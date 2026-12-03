@@ -205,8 +205,11 @@ internal sealed class ShellHost : IDisposable, Pane.Services.WinV.IWinVHotkey
         // 设计改（2026-10-30）：右键弹 Pane 自己的玻璃菜单（App.Tray.cs），不再用系统菜单。
         // 位置在这里、右键那一刻取：图标在任务栏折叠区里时，焦点一换折叠区就收起，之后再取就不准了
         if(m==Callback){if((uint)l==0x202)Dispatch("show-launcher");if((uint)l==0x205){
-            Native.GetCursorPos(out var point);Native.SetForegroundWindow(h);
+            GlassPanel.Log("[SHELL] tray rbuttonup");
+            Native.GetCursorPos(out var point);bool fg=Native.SetForegroundWindow(h);
+            GlassPanel.Log($"[SHELL] SetForegroundWindow={fg} point={point.X},{point.Y}");
             Dispatch($"tray-menu {point.X},{point.Y}");
+            GlassPanel.Log("[SHELL] tray-menu dispatched");
         }return 0;}
         if(m==0x10){Cleanup();PostQuitMessage(0);return 0;}
         return Native.DefWindowProcW(h,m,w,l);

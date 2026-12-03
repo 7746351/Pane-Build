@@ -36,6 +36,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     /// <summary>更新内容，返回提示框需要的尺寸（DIP）。</summary>
     public Size Apply(GestureHint hint)
     {
+        Pane.Hosting.GlassPanel.Log($"[HINT] Apply enter kind={hint.Kind} arrows={hint.Arrows.Count}");
         // 没有方向的提示（通知、面板动作失败）只有一行字
         bool notice = hint.Kind == GestureHintKind.Notice || hint.Arrows.Count == 0 && hint.Modifier == GestureHintModifier.None && hint.Kind == GestureHintKind.Failed;
         Arrows.Visibility = notice ? Visibility.Collapsed : Visibility.Visible;
@@ -66,6 +67,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
         var size = new Size(Math.Ceiling(Root.DesiredSize.Width), Math.Ceiling(Root.DesiredSize.Height));
         if (shown) SizeRequested?.Invoke(this, size);
         if (hint.Kind == GestureHintKind.Executed) Pulse();
+        Pane.Hosting.GlassPanel.Log($"[HINT] Apply done size={size.Width}x{size.Height}");
         return size;
     }
 
@@ -121,6 +123,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     // 原型 @keyframes arrow-in：0.6 → 1、淡入，--dur-slow + --ease-spring
     void PopIn(FrameworkElement element, Vector3? center)
     {
+        if (Environment.OSVersion.Version.Build < 18362) return;   // Win10 1809 无靠谱的 XAML 合成
         var visual = ElementCompositionPreview.GetElementVisual(element);
         var c = visual.Compositor;
         if (center is { } p) visual.CenterPoint = p;
@@ -141,6 +144,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     // 原型 .is-done：40% 处 1.04
     void Pulse()
     {
+        if (Environment.OSVersion.Version.Build < 18362) return;   // Win10 1809 无靠谱的 XAML 合成
         var visual = ElementCompositionPreview.GetElementVisual(Root);
         var c = visual.Compositor;
         visual.CenterPoint = new Vector3((float)Root.DesiredSize.Width / 2, (float)Root.DesiredSize.Height / 2, 0);

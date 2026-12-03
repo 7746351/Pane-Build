@@ -12,13 +12,17 @@ public sealed partial class App
     GlassPanel? trayPanel;
     void ShowTrayMenu(string point)
     {
+        GlassPanel.Log($"[TRAY] enter point={point}");
         var parts=point.Split(',');
         if(parts.Length!=2||!int.TryParse(parts[0],out var x)||!int.TryParse(parts[1],out var y))return;
         if(trayPanel==null)
         {
+            GlassPanel.Log("[TRAY] before new TrayMenuView");
             trayView=new TrayMenuView();trayView.Invoked+=(_,id)=>TrayInvoked(id);
+            GlassPanel.Log("[TRAY] after new TrayMenuView, before new GlassPanel");
             trayView.PinGroupToggled+=(_,g)=>{TogglePinGroup(g);trayView.Apply(TrayState());};   /* 贴图分组显隐（PANE-28）：菜单不收起 */
             trayPanel=new GlassPanel(Strings.Tray_Title,trayView,trayView,Glass){Placement=PanelPlacement.Tray};
+            GlassPanel.Log("[TRAY] after new GlassPanel");
             WatchFrames(trayPanel);trayPanel.Prepare();panels.Add("tray",trayPanel);
         }
         trayView!.Apply(TrayState());

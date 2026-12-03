@@ -31,6 +31,7 @@ public sealed class GestureTrail : IDisposable
         Native.RegisterClassExW(ref wc);
         accent = compositor.CreateColorBrush(Color.FromArgb(255, 0x58, 0x74, 0xc9));
         white = compositor.CreateColorBrush(Color.FromArgb(255, 255, 255, 255));
+        GlassPanel.Log("[TRAIL] ctor OK (compositor created)");
     }
 
     /// <summary>淡出时长乘的动效速度（设置里的值）。</summary>
@@ -40,7 +41,12 @@ public sealed class GestureTrail : IDisposable
 
     public void Begin(int x, int y, Color color)
     {
+        GlassPanel.Log($"[TRAIL] Begin({x},{y}) surfaces={surfaces.Count}");
+        // Win10 1809（build<18362）上 Windows.UI.Composition 的桌面互操作/ShapeVisual 会在几秒后
+        // 让进程直接消失（日志里 Native.Target OK 之后约 13s 进程死亡，无托管异常）。直接不画轨迹。
+        if(Environment.OSVersion.Version.Build<18362){GlassPanel.Log("[TRAIL] skipped (Win10 no composition)");return;}
         EnsureSurfaces();
+        GlassPanel.Log($"[TRAIL] Begin after EnsureSurfaces surfaces={surfaces.Count}");
         accent.Color = color;
         fadeEnd = 0; drawing = true; previous = new(x, y);
         foreach (var s in surfaces)
@@ -149,8 +155,10 @@ public sealed class GestureTrail : IDisposable
             int w = b.Right - b.Left, h = b.Bottom - b.Top;
             var hwnd = Native.CreateWindowExW(0x82800A0, className, Strings.Gestures_TrailTitle, 0x80000000, b.Left, b.Top, w, h, 0, 0, Native.GetModuleHandleW(null), 0);
             if (hwnd == 0) throw new System.ComponentModel.Win32Exception();
+            GlassPanel.Log($"[TRAIL] EnsureSurfaces hwnd={hwnd} bounds=({b.Left},{b.Top},{w}x{h}) dpi={dpi} before Native.Target");
             Native.SetLayeredWindowAttributes(hwnd, 0, 255, 2);
             var target = Native.Target(compositor, hwnd);
+            GlassPanel.Log("[TRAIL] Native.Target OK");
             var size = new Vector2(w / dpi, h / dpi);
             var root = compositor.CreateContainerVisual();
             root.Size = size; root.Scale = new Vector3(dpi, dpi, 1);

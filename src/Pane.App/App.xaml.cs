@@ -119,6 +119,7 @@ public sealed partial class App : Application
     void Command(string command)=>Command(command,null);
     // 测试宿主可注入前台句柄；产品入口始终读取系统前台窗口。
     void Command(string command,nint? foregroundOverride){
+        if(command.StartsWith("tray-menu ",StringComparison.Ordinal))Hosting.GlassPanel.Log("[CMD] "+command);
         if(screenshot?.Busy==true && command.StartsWith("hotkey-",StringComparison.Ordinal))return;
         string? moduleId=command.StartsWith("show-",StringComparison.Ordinal)?command[5..]:
             command.StartsWith("hotkey-",StringComparison.Ordinal)?command[7..]:command=="pause-gestures"?Pane.Contracts.ModuleIds.Gestures:null;

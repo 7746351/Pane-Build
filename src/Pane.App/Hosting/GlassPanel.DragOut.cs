@@ -11,7 +11,7 @@ public sealed partial class GlassPanel
 
     void BeginDragOut(object? sender, EventArgs args)
     {
-        if (disposing || !Shown || dragOut) return;
+        if (disposing || !Shown || dragOut || skipComp) return;
         dragOut = true;
         // 窗口的 WM_TIMER 在 OLE 模态消息循环中也能分发。
         Native.SetTimer(Input, DragOutTimer, 40, 0);
