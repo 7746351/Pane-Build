@@ -31,6 +31,9 @@ public sealed partial class GlassPanel : IDisposable
     readonly double[] spring=((string)GlassParameters.Resource("PaneEaseSpring")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();
     readonly double[] smooth=((string)GlassParameters.Resource("PaneEaseSmooth")).Split(',').Select(x=>double.Parse(x,System.Globalization.CultureInfo.InvariantCulture)).ToArray();
     readonly Native.Proc proc;
+    static readonly string LogFile=Path.Combine(Path.GetTempPath(),"pane-crash.log");
+    internal static readonly bool DiagEnabled=Environment.GetEnvironmentVariable("PANE_DIAG")=="1";
+    internal static void Log(string msg){if(!DiagEnabled)return;try{File.AppendAllText(LogFile,$"[{DateTime.Now:HH:mm:ss.fff}] {msg}{Environment.NewLine}");}catch{}}
     // Win10 1809（build<18362）：Windows.UI.Composition 的桌面互操作不可靠，会在几秒后静默带走进程。
     // 这一档降级成纯 Win32 + XAML 内容：不建 Compositor / DesktopWindowTarget / SceneB，不做合成动画。
     static readonly bool NoComposition=Environment.GetEnvironmentVariable("PANE_NO_COMPOSITION")=="1";

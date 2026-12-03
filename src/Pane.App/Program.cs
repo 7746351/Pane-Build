@@ -76,3 +76,18 @@ internal static class Program
         catch(Exception ex){ Log($"RunApplication EX: {ex}"); throw; }
     }
 }
+internal sealed partial class TransparentBackdrop : SystemBackdrop
+{
+    Windows.UI.Composition.Compositor? compositor;
+    protected override void OnTargetConnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root)
+    {
+        base.OnTargetConnected(target,root);
+        Microsoft.UI.Dispatching.DispatcherQueue.GetForCurrentThread().EnsureSystemDispatcherQueue();
+        compositor=new();target.SystemBackdrop=compositor.CreateColorBrush(Microsoft.UI.Colors.Transparent);
+    }
+    // 窗口激活、系统主题变化时 WinUI 会调这个；基类实现在我们的 DesktopWindowXamlSource 上抛 E_INVALIDARG，
+    // 正式版里设置窗口获得 / 失去焦点就会崩（2026-10-29 崩溃记录）。透明背景不随这些配置变化，什么都不做。
+    protected override void OnDefaultSystemBackdropConfigurationChanged(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target,XamlRoot root){}
+    protected override void OnTargetDisconnected(Microsoft.UI.Composition.ICompositionSupportsSystemBackdrop target)
+    {target.SystemBackdrop=null;compositor?.Dispose();base.OnTargetDisconnected(target);}
+}
