@@ -42,6 +42,9 @@ public sealed class GestureTrail : IDisposable
     public void Begin(int x, int y, Color color)
     {
         GlassPanel.Log($"[TRAIL] Begin({x},{y}) surfaces={surfaces.Count}");
+        // Win10 1809（build<18362）上 Windows.UI.Composition 的桌面互操作/ShapeVisual 会在几秒后
+        // 让进程直接消失（日志里 Native.Target OK 之后约 13s 进程死亡，无托管异常）。直接不画轨迹。
+        if(Environment.OSVersion.Version.Build<18362){GlassPanel.Log("[TRAIL] skipped (Win10 no composition)");return;}
         EnsureSurfaces();
         GlassPanel.Log($"[TRAIL] Begin after EnsureSurfaces surfaces={surfaces.Count}");
         accent.Color = color;
