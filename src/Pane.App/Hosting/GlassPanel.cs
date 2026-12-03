@@ -97,8 +97,6 @@ public sealed partial class GlassPanel : IDisposable
         island.Initialize(Microsoft.UI.Win32Interop.GetWindowIdFromWindow(Input));
         // 设计改：贴左上角。宿主窗按 Ceiling 取整总比 root 大一点，默认居中会让整片内容随高度动画在 0 / 1 像素之间跳
         root=new Grid{Background=new SolidColorBrush(Microsoft.UI.Colors.Transparent),RequestedTheme=dark?ElementTheme.Dark:ElementTheme.Light,TabFocusNavigation=KeyboardNavigationMode.Cycle,HorizontalAlignment=HorizontalAlignment.Left,VerticalAlignment=VerticalAlignment.Top};
-        // Win10 降级：没有 SceneB 玻璃层，面板必须自己给一层不透明底色，否则整个界面是透明的
-        if(skipComp)root.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(0xE6,0x1C,0x1C,0x1C):Windows.UI.Color.FromArgb(0xE6,0xF4,0xF4,0xF4));
         root.Children.Add(content);root.AddHandler(UIElement.KeyDownEvent,keyHandler,false);/* 设计改：视图处理过的 Esc（如启动器的「先清空输入」）不再收起 */
         root.PointerPressed+=DragPressed;root.PointerMoved+=DragMoved;root.PointerReleased+=DragReleased;root.PointerCaptureLost+=DragCaptureLost;
         island.Content=root;if(!skipComp)island.SystemBackdrop=new TransparentBackdrop();island.SiteBridge.Show();Layout(0,0);
@@ -124,7 +122,16 @@ public sealed partial class GlassPanel : IDisposable
         }
         return build>=22000 && set(visual,17,ref enabled,4)>=0;
     }
-    void ParametersChanged(object? sender, EventArgs args){root.RequestedTheme=parameters.Dark?ElementTheme.Dark:ElementTheme.Light;scene?.Apply(parameters);Layout(positionX,positionY);TickRequested?.Invoke();}
+    void ParametersChanged(object? sender, EventArgs args){root.RequestedTheme=parameters.Dark?ElementTheme.Dark:ElementTheme.Light;scene?.Apply(parameters);SyncFallbackBackdrop();Layout(positionX,positionY);TickRequested?.Invoke();}
+    // Win10 降级：没有 SceneB 玻璃层，普通面板要自己给一层底色，否则整个界面是透明的。
+    // 居中提示框（手势提示，窗口铺满工作区）必须保持透明，否则会盖住整个屏幕。
+    void SyncFallbackBackdrop()
+    {
+        if(!skipComp)return;
+        root.Background=new SolidColorBrush(Placement==PanelPlacement.Center
+            ?Microsoft.UI.Colors.Transparent
+            :parameters.Dark?Windows.UI.Color.FromArgb(0xE6,0x1C,0x1C,0x1C):Windows.UI.Color.FromArgb(0xE6,0xF4,0xF4,0xF4));
+    }
     void ViewSize(object? sender, Size size)=>RequestSize(size);
     void ViewClose(object? sender, EventArgs args)=>Hide();
     double targetWidth,targetHeight,velocityWidth,velocityHeight;
@@ -156,6 +163,7 @@ public sealed partial class GlassPanel : IDisposable
     public void Show(bool near=false,int px=0,int py=0,bool activate=true,bool passive=false)
     {
         if(disposing)return;
+        SyncFallbackBackdrop();
         passive=passive&&interactive&&!settingsWindow&&!demo;
         if(passive)activate=false;
         SetPassive(passive);

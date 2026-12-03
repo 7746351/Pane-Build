@@ -9,6 +9,7 @@ using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Controls;
 using Microsoft.UI.Xaml.Documents;
 using Microsoft.UI.Xaml.Hosting;
+using Microsoft.UI.Xaml.Media;
 using Pane.Contracts;
 using Pane.Hosting;
 using Pane.Views.Controls;
@@ -29,6 +30,12 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     public GestureHintView()
     {
         InitializeComponent();
+        // Win10 降级（build<18362）：没有玻璃层，提示框自己画一张半透明圆角卡片，否则只有文字浮在桌面上
+        if(Environment.OSVersion.Version.Build<18362)
+        {
+            bool dark=((App)Application.Current).Glass.Dark;
+            HintBackdrop.Background=new SolidColorBrush(dark?Windows.UI.Color.FromArgb(0xD8,0x1C,0x1C,0x1C):Windows.UI.Color.FromArgb(0xD8,0xF4,0xF4,0xF4));
+        }
     }
 
     static double Speed => ((App)Application.Current).Glass.Current.MotionSpeed;

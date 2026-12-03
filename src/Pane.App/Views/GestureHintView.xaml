@@ -13,6 +13,7 @@
     IsTabStop="False" IsHitTestVisible="False">
 
     <Grid>
+        <Border x:Name="HintBackdrop" CornerRadius="16" HorizontalAlignment="Center" VerticalAlignment="Center">
         <StackPanel x:Name="Root" MinWidth="200" Padding="24,20,24,16" HorizontalAlignment="Center" VerticalAlignment="Center">
             <StackPanel x:Name="Arrows" Orientation="Horizontal" Spacing="6" MinHeight="44" HorizontalAlignment="Center"/>
             <TextBlock x:Name="Label" Margin="0,8,0,0" HorizontalAlignment="Center" TextAlignment="Center"
@@ -20,6 +21,7 @@
                        FontFamily="{StaticResource PaneFontUi}" FontSize="{StaticResource PaneTextLg}" FontWeight="SemiBold"
                        Foreground="{ThemeResource PaneText1Brush}"/>
         </StackPanel>
+        </Border>
 
         <!-- 样板：代码从这些隐藏元素的强类型属性取颜色和字体，不按名字查资源（NativeAOT） -->
         <StackPanel Visibility="Collapsed">
