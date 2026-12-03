@@ -36,6 +36,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
     /// <summary>更新内容，返回提示框需要的尺寸（DIP）。</summary>
     public Size Apply(GestureHint hint)
     {
+        Pane.Hosting.GlassPanel.Log($"[HINT] Apply enter kind={hint.Kind} arrows={hint.Arrows.Count}");
         // 没有方向的提示（通知、面板动作失败）只有一行字
         bool notice = hint.Kind == GestureHintKind.Notice || hint.Arrows.Count == 0 && hint.Modifier == GestureHintModifier.None && hint.Kind == GestureHintKind.Failed;
         Arrows.Visibility = notice ? Visibility.Collapsed : Visibility.Visible;
@@ -66,6 +67,7 @@ public sealed partial class GestureHintView : UserControl, IPanelView
         var size = new Size(Math.Ceiling(Root.DesiredSize.Width), Math.Ceiling(Root.DesiredSize.Height));
         if (shown) SizeRequested?.Invoke(this, size);
         if (hint.Kind == GestureHintKind.Executed) Pulse();
+        Pane.Hosting.GlassPanel.Log($"[HINT] Apply done size={size.Width}x{size.Height}");
         return size;
     }
 
