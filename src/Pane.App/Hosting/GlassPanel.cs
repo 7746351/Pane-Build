@@ -466,7 +466,9 @@ public sealed partial class GlassPanel : IDisposable
         Log($"  StartAnimations enter skipComp={skipComp} scene={scene!=null} comp={compositor!=null} rootLoaded={root.IsLoaded}");
         // Win10 skipComp=true：彻底绕开所有 composition 路径
         // ElementCompositionPreview.GetElementVisual 在 Win10 native 层直接 FailFast，try/catch 拦不住
-        if(skipComp){Log($"  StartAnimations: SKIP ALL (skipComp=true Win10)");opacity=1;scale=1;animating=false;TickRequested?.Invoke();return;}
+        // 注意：这里不能把 animating 直接置 false。Tick() 的收尾分支（view.OnShown / Gone）只在
+        // animating 为 true 时执行；早退会导致「显示完成」收不到 OnShown、「收起」永远不调用 Gone（窗口关不掉）。
+        if(skipComp){Log($"  StartAnimations: SKIP ALL (skipComp=true Win10)");opacity=1;scale=1;TickRequested?.Invoke();return;}
         double speed=parameters.Current.MotionSpeed;double[] curve=Showing?spring:smooth;
         float toScale=(float)(Showing?1:GlassParameters.Token("PaneEnterScale")),toOpacity=Showing?1:0;
         // 设计改（2026-11-13，用户群反馈「剪贴板打开比同类慢」）：出现的缩放 360 → 220 ms、淡入 220 → 120 ms，收起不变；
