@@ -55,8 +55,6 @@ public sealed unsafe class GestureTrailGdi : IGestureTrail
         {
             Native.ShowWindow(s.Window, 0);
             ClearBits(s);
-            StampHead(s, x, y);
-            Present(s, 255);
         }
     }
 
@@ -70,7 +68,6 @@ public sealed unsafe class GestureTrailGdi : IGestureTrail
         foreach (var s in surfaces)
         {
             StampSegment(s, previous.X, previous.Y, x, y);
-            StampHead(s, x, y);
             Present(s, 255);
         }
         previous = (x, y);
@@ -81,6 +78,8 @@ public sealed unsafe class GestureTrailGdi : IGestureTrail
         if (!drawing) return;
         drawing = false;
         if (!visible || !fade) { Clear(); return; }
+        // 白色笔头只在松手时点一次，移动过程中不再逐点盖章（否则轨迹上会留下一串白点）
+        foreach (var s in surfaces) { StampHead(s, previous.X, previous.Y); Present(s, 255); }
         fadeStart = Environment.TickCount64;
         fadeMilliseconds = Math.Max(1, (int)(260 * MotionSpeed));
         fadeEnd = fadeStart + fadeMilliseconds + 16;

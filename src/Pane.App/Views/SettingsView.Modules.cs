@@ -109,7 +109,8 @@ public sealed partial class SettingsView
         body.Children.Add(head);
         body.Children.Add(new TextBlock { Text = desc, TextWrapping = TextWrapping.Wrap, LineHeight = 18, FontFamily = DescProto.FontFamily, FontSize = DescProto.FontSize, Foreground = SmallProto.Foreground });
         foreach (var (other, text) in links)
-            body.Children.Add(CapLine("link", catalog(other) ? text : text + string.Format(Strings.Module_PartnerOff, (object?)ModuleCopy(other).Name), false));
+            if (Exists(other) && !Pane.Hosting.OfflineMode.Hidden(other))
+                body.Children.Add(CapLine("link", catalog(other) ? text : text + string.Format(Strings.Module_PartnerOff, (object?)ModuleCopy(other).Name), false));
         // 启动器和超级面板都停用时，批量重命名改从托盘菜单打开
         if (info.Id == ModuleIds.Rename && !catalog(ModuleIds.Launcher) && !catalog(ModuleIds.SuperPanel))
             body.Children.Add(CapLine("link", Strings.Module_Rename_FromTray, false));
@@ -135,7 +136,8 @@ public sealed partial class SettingsView
             Padding = new Thickness(16, 12, 12, 12), Child = body,
         };
 
-        bool catalog(string id) => app.Modules.StateOf(id).Enabled;
+        bool Exists(string id) => app.Modules.Modules.Any(m => m.Id == id);
+        bool catalog(string id) => Exists(id) && app.Modules.StateOf(id).Enabled;
     }
 
     FrameworkElement CapLine(string glyph, string text, bool warn)
