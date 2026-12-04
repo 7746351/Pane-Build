@@ -226,18 +226,20 @@ public sealed unsafe class GestureTrailGdi : IGestureTrail
                 float coverage = limit - MathF.Sqrt(qx * qx + qy * qy);
                 if (coverage <= 0) continue;
                 if (coverage > 1) coverage = 1;
-                float sa = alpha * coverage, ia = 1 - sa;
+                float sa = alpha * coverage;
                 byte* p = row + x * 4;
-                p[0] = Mix(b, sa, p[0], ia);
-                p[1] = Mix(g, sa, p[1], ia);
-                p[2] = Mix(r, sa, p[2], ia);
-                p[3] = Mix(255, sa, p[3], ia);
+                p[0] = Max(b, sa, p[0]);
+                p[1] = Max(g, sa, p[1]);
+                p[2] = Max(r, sa, p[2]);
+                p[3] = Max(255, sa, p[3]);
             }
         }
     }
 
-    static byte Mix(float source, float sa, byte destination, float ia) =>
-        (byte)MathF.Min(255f, source * sa + destination * ia + 0.5f);
+    // 取最大值而不是 source-over 叠加：相邻线段在接头处会重复覆盖，叠加透明度会让每个采样点变成亮点；
+    // 同一条轨迹颜色固定，取最大值可以保证接头处和不重叠处一样。
+    static byte Max(float source, float sa, byte destination) =>
+        (byte)MathF.Min(255f, MathF.Max(destination, source * sa));
 
     public void Dispose()
     {
